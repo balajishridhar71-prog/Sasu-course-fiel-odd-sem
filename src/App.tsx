@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
+  AlertTriangle,
   BookOpen,
   CalendarClock,
   CalendarDays,
@@ -11,6 +12,7 @@ import {
   FileStack,
   Loader2,
   LogOut,
+  MailCheck,
   Menu,
   Pencil,
   PenTool,
@@ -18,6 +20,7 @@ import {
   Printer,
   Save,
   Settings,
+  ShieldCheck,
   SlidersHorizontal,
   Trash2,
   X,
@@ -83,15 +86,27 @@ import {
   updateStudentAssessment,
   updateStudentProfile,
 } from './lib/db';
-import { auth, clearDocsAccessToken, googleProvider, setDocsAccessToken } from './lib/firebase';
+import {
+  auth,
+  clearDocsAccessToken,
+  googleProvider,
+  refreshAuthVerification,
+  registerWithEmail,
+  resendVerificationEmail,
+  sendResetEmail,
+  setDocsAccessToken,
+  signInWithEmail,
+} from './lib/firebase';
 import { downloadContainerAsWord } from './lib/exportWord';
 import { downloadContainerAsPdf } from './lib/exportPdf';
 import { triggerPrintWithOrientation } from './lib/print';
 import { LESSON_UNITS, type LessonUnit } from './lib/tablePaste';
 import { getCourseWeeklySlots } from './lib/scheduler';
+import { type ParameterCheckItem, runFullParameterAudit } from './lib/validation';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { DocumentUploadPanel } from './components/DocumentUploadPanel';
 import { GoogleDocsPanel } from './components/GoogleDocsPanel';
+import { ParameterCheckModal } from './components/ParameterCheckModal';
 import { TimetableView } from './components/TimetableView';
 import { LessonPlanEditor } from './components/LessonPlanEditor';
 import {
@@ -222,6 +237,7 @@ interface ToastItem {
 function CourseFileApp() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [isEmailVerified, setIsEmailVerified] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
 
   const [profile, setProfile] = useState<FacultyProfile | null>(null);
@@ -257,6 +273,7 @@ function CourseFileApp() {
   const [templateModalTab, setTemplateModalTab] = useState<'lines' | 'titles' | 'signatures'>('lines');
 
   const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [checkModalOpen, setCheckModalOpen] = useState(false);
   const [batchPrintOpen, setBatchPrintOpen] = useState(false);
   const [batchPrintIds, setBatchPrintIds] = useState<BinderSectionId[] | null>(null);
   const [batchWordIds, setBatchWordIds] = useState<BinderSectionId[] | null>(null);
@@ -264,6 +281,13 @@ function CourseFileApp() {
   const [exportingPdf, setExportingPdf] = useState(false);
   const [newCourseModalOpen, setNewCourseModalOpen] = useState(false);
   const [newCourseDraft, setNewCourseDraft] = useState({ code: '', title: '', abbrev: '', yearSem: 'III/V', credits: '3' });
+  const [authMode, setAuthMode] = useState<'signin' | 'register'>('signin');
+  const [authName, setAuthName] = useState('');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [authNotice, setAuthNotice] = useState('');
+  const [verifyingEmail, setVerifyingEmail] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const activeExportRef = useRef<HTMLDivElement | null>(null);
   const batchWordRef = useRef<HTMLDivElement | null>(null);
@@ -280,6 +304,7 @@ function CourseFileApp() {
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
+      setIsEmailVerified(Boolean(nextUser?.emailVerified));
       setAuthReady(true);
     });
     return unsub;
@@ -472,6 +497,22 @@ function CourseFileApp() {
     return academicCalendar.years[yr] || null;
   }, [academicCalendar, activeCourse]);
 
+  const parameterAudit = useMemo(
+    () =>
+      runFullParameterAudit({
+        email: user?.email || '',
+        emailVerified: isEmailVerified,
+        profile,
+        timetable,
+        course: activeCourse,
+        yearCalendar: activeYearCalendar,
+        students,
+        docsMap,
+        signatures: effectiveSignatures,
+      }),
+    [user?.email, isEmailVerified, profile, timetable, activeCourse, activeYearCalendar, students, docsMap, effectiveSignatures],
+  );
+
   const linesClass = effectiveTemplateConfig.boldLines ? '' : 'iqac-standard-lines';
 
   const getDocPayload = useCallback(
@@ -518,6 +559,8 @@ function CourseFileApp() {
 
   const handleSignIn = async () => {
     setSigningIn(true);
+    setAuthError('');
+    setAuthNotice('');
     try {
       const result = await signInWithPopup(auth, googleProvider);
       const cred = GoogleAuthProvider.credentialFromResult(result);
@@ -525,10 +568,109 @@ function CourseFileApp() {
         setDocsAccessToken(cred.accessToken);
       }
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Sign-in cancelled or failed.', 'error');
+      const msg = err instanceof Error ? err.message : 'Sign-in cancelled or failed.';
+      setAuthError(msg);
+      toast(msg, 'error');
     } finally {
       setSigningIn(false);
     }
+  };
+
+  const handleEmailAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
+    setAuthNotice('');
+    const cleanEmail = authEmail.trim();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setAuthError('Please enter a valid email address.');
+      return;
+    }
+    if (authPassword.length < 6) {
+      setAuthError('Password must be at least 6 characters.');
+      return;
+    }
+    if (authMode === 'register' && !authName.trim()) {
+      setAuthError('Please enter your faculty name to create an account.');
+      return;
+    }
+
+    setSigningIn(true);
+    try {
+      if (authMode === 'register') {
+        await registerWithEmail(authName, cleanEmail, authPassword);
+        toast('Account created! Please check your email inbox to verify before saving to cloud.', 'info');
+      } else {
+        await signInWithEmail(cleanEmail, authPassword);
+      }
+      setAuthPassword('');
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Authentication failed.');
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    setAuthError('');
+    setAuthNotice('');
+    try {
+      await sendResetEmail(authEmail);
+      setAuthNotice(`Password reset link sent to ${authEmail.trim()}. Check your inbox/spam folder.`);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Could not send password reset email.');
+    }
+  };
+
+  const handleResendVerification = async () => {
+    setVerifyingEmail(true);
+    try {
+      await resendVerificationEmail();
+      toast('Verification email sent. Open the link in your inbox, then click Refresh.', 'success');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not resend verification email.', 'error');
+    } finally {
+      setVerifyingEmail(false);
+    }
+  };
+
+  const handleRefreshVerification = async () => {
+    setVerifyingEmail(true);
+    try {
+      const ok = await refreshAuthVerification();
+      if (ok) {
+        setIsEmailVerified(true);
+        toast('Email verified! Cloud saving is now enabled.', 'success');
+      } else {
+        toast('Still not verified yet. Please click the link inside your verification email first.', 'info');
+      }
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not refresh verification status.', 'error');
+    } finally {
+      setVerifyingEmail(false);
+    }
+  };
+
+  const handleAuditJump = (target: NonNullable<ParameterCheckItem['targetSection']>) => {
+    if (target === 'profile') {
+      setProfileModalOpen(true);
+      return;
+    }
+    if (target === 'signatures') {
+      setTemplateModalTab('signatures');
+      setTemplateModalOpen(true);
+      return;
+    }
+    if (target === 'timetable') {
+      setActiveView('timetable');
+      return;
+    }
+    if (target === 'calendar') {
+      setActiveView('calendar');
+      return;
+    }
+    setActiveView('binder');
+    setActiveSection(target);
+    setPreviewMode(false);
   };
 
   const handleSaveTimetable = async (tt: FacultyTimetable) => {
@@ -642,6 +784,10 @@ function CourseFileApp() {
   const handleSaveCurrentDoc = async () => {
     if (!activeCourse) return;
     if (activeSection === 'toc') {
+      if (!activeCourse.code.trim() || !activeCourse.title.trim()) {
+        toast('Course Code and Course Title are required before saving.', 'error');
+        return;
+      }
       await handleCoursePatch({
         code: activeCourse.code,
         title: activeCourse.title,
@@ -1523,12 +1669,12 @@ function CourseFileApp() {
     );
   }
 
-  // Signed-out Sign-In View
+  // Signed-out Sign-In View (Google 1-Click + Email/Password Credentials)
   if (!user) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <div className="w-full max-w-md bg-white border border-slate-200 rounded-lg p-8">
-          <div className="flex justify-center mb-6">
+        <div className="w-full max-w-md bg-white border border-slate-200 rounded-lg p-7 shadow-sm">
+          <div className="flex justify-center mb-5">
             <img
               src="/assets/emblems/sasurie_toc_logo.png"
               alt="Sasurie College of Engineering Autonomous"
@@ -1539,10 +1685,11 @@ function CourseFileApp() {
           <h1 className="text-xl font-semibold text-slate-900 text-center tracking-tight">
             IQAC Course File Manager
           </h1>
-          <p className="text-sm text-slate-600 text-center mt-2 leading-relaxed">
-            Upload your Individual Faculty Timetable to automatically generate, schedule, and export print-ready Sasurie College of Engineering course files.
+          <p className="text-xs text-slate-600 text-center mt-1.5 leading-relaxed">
+            Sign in with your Google account (recommended for instant cloud save &amp; Google Docs sync) or your faculty email credentials.
           </p>
-          <div className="mt-6 pt-6 border-t border-slate-100">
+
+          <div className="mt-5">
             <button
               type="button"
               disabled={signingIn}
@@ -1552,10 +1699,119 @@ function CourseFileApp() {
               {signingIn && <Loader2 className="w-4 h-4 animate-spin" />}
               Continue with Google
             </button>
-            <p className="text-[11px] text-slate-500 text-center mt-3">
-              Private multi-faculty cloud workspace · Department of Civil Engineering
-            </p>
           </div>
+
+          <div className="my-5 flex items-center gap-3 text-[11px] text-slate-400">
+            <div className="flex-1 h-px bg-slate-200" />
+            <span>or use email &amp; password</span>
+            <div className="flex-1 h-px bg-slate-200" />
+          </div>
+
+          <div className="flex p-0.5 bg-slate-100 rounded-md mb-4 text-xs font-medium">
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode('signin');
+                setAuthError('');
+                setAuthNotice('');
+              }}
+              className={`flex-1 py-1.5 rounded transition-colors ${
+                authMode === 'signin' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode('register');
+                setAuthError('');
+                setAuthNotice('');
+              }}
+              className={`flex-1 py-1.5 rounded transition-colors ${
+                authMode === 'register' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Create Account
+            </button>
+          </div>
+
+          <form onSubmit={handleEmailAuthSubmit} className="space-y-3">
+            {authMode === 'register' && (
+              <label className="block">
+                <span className="block text-xs font-medium text-slate-600 mb-1">Faculty Name</span>
+                <input
+                  type="text"
+                  required
+                  maxLength={120}
+                  value={authName}
+                  placeholder="Dr. / Prof. Full Name"
+                  onChange={(e) => setAuthName(e.target.value)}
+                  className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-md"
+                />
+              </label>
+            )}
+            <label className="block">
+              <span className="block text-xs font-medium text-slate-600 mb-1">Email Address</span>
+              <input
+                type="email"
+                required
+                autoComplete="email"
+                value={authEmail}
+                placeholder="faculty@sasurie.edu"
+                onChange={(e) => setAuthEmail(e.target.value)}
+                className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-md"
+              />
+            </label>
+            <label className="block">
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-xs font-medium text-slate-600">Password</span>
+                {authMode === 'signin' && (
+                  <button
+                    type="button"
+                    onClick={() => void handleForgotPassword()}
+                    className="text-[11px] text-[#1B365D] hover:underline"
+                  >
+                    Forgot password?
+                  </button>
+                )}
+              </div>
+              <input
+                type="password"
+                required
+                minLength={6}
+                autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'}
+                value={authPassword}
+                placeholder="Minimum 6 characters"
+                onChange={(e) => setAuthPassword(e.target.value)}
+                className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-md"
+              />
+            </label>
+
+            {authError && (
+              <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
+                {authError}
+              </div>
+            )}
+            {authNotice && (
+              <div className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md px-3 py-2">
+                {authNotice}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={signingIn}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-[#1B365D] bg-white border border-[#1B365D] rounded-md hover:bg-slate-50 disabled:opacity-60 transition-colors"
+            >
+              {signingIn && <Loader2 className="w-4 h-4 animate-spin" />}
+              {authMode === 'signin' ? 'Sign In with Email' : 'Create Faculty Account'}
+            </button>
+          </form>
+
+          <p className="text-[11px] text-slate-500 text-center mt-4">
+            Private multi-faculty cloud workspace · Department of Civil Engineering
+          </p>
         </div>
       </div>
     );
@@ -1842,6 +2098,26 @@ function CourseFileApp() {
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
+              onClick={() => setCheckModalOpen(true)}
+              title="Check proper entry for all parameters"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium border rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                parameterAudit.errorCount > 0
+                  ? 'text-red-700 bg-red-50 border-red-200 hover:bg-red-100'
+                  : 'text-emerald-700 bg-emerald-50 border-emerald-200 hover:bg-emerald-100'
+              }`}
+            >
+              {parameterAudit.errorCount > 0 ? (
+                <AlertTriangle className="w-3.5 h-3.5" />
+              ) : (
+                <ShieldCheck className="w-3.5 h-3.5" />
+              )}
+              <span className="hidden sm:inline">Check Entries</span>
+              <span className="font-mono text-[10px] tabular-nums">
+                {parameterAudit.errorCount > 0 ? parameterAudit.errorCount : `${parameterAudit.readinessPct}%`}
+              </span>
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 setTemplateModalTab('lines');
                 setTemplateModalOpen(true);
@@ -1925,6 +2201,34 @@ function CourseFileApp() {
 
         {/* Scrollable Workspace Viewport */}
         <main className="flex-1 overflow-y-auto flex flex-col">
+          {!isEmailVerified && (
+            <div className="bg-amber-50 border-b border-amber-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 no-print">
+              <div className="flex items-center gap-2">
+                <MailCheck className="w-4 h-4 text-amber-700 shrink-0" />
+                <span>
+                  Please verify <strong>{user.email}</strong> via the link in your inbox before saving changes to the cloud database.
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={verifyingEmail}
+                  onClick={() => void handleResendVerification()}
+                  className="px-2.5 py-1 font-medium bg-white border border-amber-300 rounded hover:bg-amber-100 disabled:opacity-50"
+                >
+                  Resend Email
+                </button>
+                <button
+                  type="button"
+                  disabled={verifyingEmail}
+                  onClick={() => void handleRefreshVerification()}
+                  className="px-2.5 py-1 font-medium text-white bg-amber-700 rounded hover:bg-amber-800 disabled:opacity-50"
+                >
+                  I&apos;ve Verified
+                </button>
+              </div>
+            </div>
+          )}
           {loadingWorkspace || !timetable ? (
             <div className="flex-1 flex items-center justify-center p-10">
               <Loader2 className="w-6 h-6 animate-spin text-[#1B365D]" />
@@ -2309,6 +2613,15 @@ function CourseFileApp() {
 
       {profileModalOpen && profile && (
         <ProfileModal profile={profile} onClose={() => setProfileModalOpen(false)} onSave={handleSaveProfile} />
+      )}
+
+      {checkModalOpen && (
+        <ParameterCheckModal
+          courseCode={activeCourse?.code}
+          audit={parameterAudit}
+          onClose={() => setCheckModalOpen(false)}
+          onJump={handleAuditJump}
+        />
       )}
 
       {batchPrintOpen && activeCourse && (

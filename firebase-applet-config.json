@@ -3,10 +3,10 @@
   "appId": "1:404497112843:web:6966c036135f25ffd2cc0e",
   "apiKey": "AIzaSyCv-Xqo42VZuIClIMpNxEZLiH1Lu2NNI9w",
   "authDomain": "involuted-synapse-3lk09.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-20d53dc1-0d29-4c52-8703-65479fa28a71",
   "storageBucket": "involuted-synapse-3lk09.firebasestorage.app",
   "messagingSenderId": "404497112843",
   "measurementId": "",
   "oAuthClientId": "404497112843-2o2threufrinbnfquaqjt8pvpb1787e1.apps.googleusercontent.com",
-  "firestoreDatabaseId": "ai-studio-20d53dc1-0d29-4c52-8703-65479fa28a71",
   "recaptchaSiteKey": ""
 }

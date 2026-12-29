@@ -50,22 +50,23 @@ export const TocEditor: React.FC<{
         <h2 className="text-sm font-semibold text-slate-900 mb-4">Master Course Header (Shared Across All 16 Sheets)</h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {[
-            { label: 'Course Code', key: 'code' },
-            { label: 'Course Title', key: 'title', span: true },
-            { label: 'Abbreviation (Matches Timetable)', key: 'abbrev' },
-            { label: 'Year / Semester', key: 'yearSem' },
-            { label: 'Academic Year', key: 'academicYear' },
-            { label: 'Faculty Name', key: 'facultyName' },
-            { label: 'Designation', key: 'designation' },
-            { label: 'Faculty Department', key: 'department' },
-            { label: 'Students Department', key: 'studentDepartment' },
-            { label: 'Lecture Hall No.', key: 'lectureHall' },
-            { label: 'Group Code (Feedback)', key: 'groupCode' },
-          ].map(({ label, key, span }) => (
+            { label: 'Course Code *', key: 'code', maxLength: 40 },
+            { label: 'Course Title *', key: 'title', span: true, maxLength: 200 },
+            { label: 'Abbreviation (Matches Timetable)', key: 'abbrev', maxLength: 30 },
+            { label: 'Year / Semester', key: 'yearSem', maxLength: 40 },
+            { label: 'Academic Year', key: 'academicYear', maxLength: 60 },
+            { label: 'Faculty Name', key: 'facultyName', maxLength: 150 },
+            { label: 'Designation', key: 'designation', maxLength: 120 },
+            { label: 'Faculty Department', key: 'department', maxLength: 150 },
+            { label: 'Students Department', key: 'studentDepartment', maxLength: 150 },
+            { label: 'Lecture Hall No.', key: 'lectureHall', maxLength: 60 },
+            { label: 'Group Code (Feedback)', key: 'groupCode', maxLength: 40 },
+          ].map(({ label, key, span, maxLength }) => (
             <label key={key} className={span ? 'md:col-span-2 block' : 'block'}>
               <span className="block text-xs font-medium text-slate-600 mb-1">{label}</span>
               <input
                 type="text"
+                maxLength={maxLength}
                 value={String((course as unknown as Record<string, unknown>)[key] ?? '')}
                 onChange={(e) => onCourseDetailsChange({ [key]: e.target.value })}
                 className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#1B365D]/20 focus:border-[#1B365D]"
@@ -292,40 +293,81 @@ export const NominalListEditor: React.FC<{
   const [remarks, setRemarks] = useState('');
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState('');
+  const [formError, setFormError] = useState('');
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!regNo.trim() || !name.trim()) return;
-    await onAdd({ regNo: regNo.trim(), name: name.trim(), residence, remarks: remarks.trim() });
+    setFormError('');
+    const cleanReg = regNo.trim().slice(0, 40);
+    const cleanName = name.trim().slice(0, 150);
+    if (!cleanReg || !cleanName) {
+      setFormError('Both Register Number and Student Name are required.');
+      return;
+    }
+    const exists = students.some((s) => s.regNo.trim().toUpperCase() === cleanReg.toUpperCase());
+    if (exists) {
+      setFormError(`Register Number "${cleanReg}" already exists in the nominal list.`);
+      return;
+    }
+    await onAdd({ regNo: cleanReg, name: cleanName, residence, remarks: remarks.trim().slice(0, 200) });
     setRegNo('');
     setName('');
     setRemarks('');
   };
 
   const handleBulkSubmit = async () => {
+    setFormError('');
     const lines = pasteText
       .split(/\r?\n/)
       .map((l) => l.trim())
       .filter(Boolean);
+    const existingRegs = new Set(students.map((s) => s.regNo.trim().toUpperCase()));
+    const seenInBatch = new Set<string>();
+    let skippedDup = 0;
+    let skippedBad = 0;
+
     const parsed = lines
       .map((line) => {
         const parts = line.includes('\t') ? line.split('\t') : line.split(',');
-        if (parts.length < 2) return null;
+        if (parts.length < 2) {
+          skippedBad++;
+          return null;
+        }
+        const reg = parts[0].trim().slice(0, 40);
+        const stuName = parts[1].trim().slice(0, 150);
+        if (!reg || !stuName) {
+          skippedBad++;
+          return null;
+        }
+        const key = reg.toUpperCase();
+        if (existingRegs.has(key) || seenInBatch.has(key)) {
+          skippedDup++;
+          return null;
+        }
+        seenInBatch.add(key);
         return {
-          regNo: parts[0].trim(),
-          name: parts[1].trim(),
+          regNo: reg,
+          name: stuName,
           residence: (parts[2]?.trim() === 'Hosteller'
             ? 'Hosteller'
             : parts[2]?.trim() === 'Day Scholar'
               ? 'Day Scholar'
               : '') as 'Day Scholar' | 'Hosteller' | '',
-          remarks: parts[3]?.trim() || '',
+          remarks: parts[3]?.trim().slice(0, 200) || '',
         };
       })
-      .filter((x): x is NonNullable<typeof x> => Boolean(x && x.regNo && x.name));
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
 
-    if (parsed.length === 0) return;
+    if (parsed.length === 0) {
+      setFormError(
+        `No new valid students found (${skippedDup} duplicate(s), ${skippedBad} incomplete line(s)).`,
+      );
+      return;
+    }
     await onBulkAdd(parsed);
+    if (skippedDup > 0 || skippedBad > 0) {
+      setFormError(`Imported ${parsed.length} student(s). Skipped ${skippedDup} duplicate(s) and ${skippedBad} invalid line(s).`);
+    }
     setPasteText('');
     setPasteOpen(false);
   };
@@ -351,9 +393,13 @@ export const NominalListEditor: React.FC<{
             <input
               type="text"
               required
+              maxLength={40}
               value={regNo}
               placeholder="713322103001"
-              onChange={(e) => setRegNo(e.target.value)}
+              onChange={(e) => {
+                setRegNo(e.target.value);
+                if (formError) setFormError('');
+              }}
               className="w-full px-3 py-1.5 text-sm font-mono border border-slate-300 rounded-md"
             />
           </label>
@@ -362,9 +408,13 @@ export const NominalListEditor: React.FC<{
             <input
               type="text"
               required
+              maxLength={150}
               value={name}
               placeholder="Full name"
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                setName(e.target.value);
+                if (formError) setFormError('');
+              }}
               className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-md"
             />
           </label>
@@ -384,6 +434,7 @@ export const NominalListEditor: React.FC<{
             <span className="block text-xs font-medium text-slate-600 mb-1">Remarks</span>
             <input
               type="text"
+              maxLength={200}
               value={remarks}
               placeholder="Optional"
               onChange={(e) => setRemarks(e.target.value)}
@@ -397,6 +448,11 @@ export const NominalListEditor: React.FC<{
             Add
           </button>
         </form>
+        {formError && (
+          <p className="mt-2.5 text-xs text-red-700 bg-red-50 border border-red-200 rounded px-3 py-1.5">
+            {formError}
+          </p>
+        )}
 
         {pasteOpen && (
           <div className="mt-4 pt-4 border-t border-slate-200 space-y-2.5">
@@ -1284,13 +1340,11 @@ export const AssignmentEvalEditor: React.FC<{
                       type="number"
                       min={0}
                       max={20}
-                      defaultValue={s.assignmentContent}
-                      onBlur={(e) =>
-                        void onUpdateAssessment({
-                          ...s,
-                          assignmentContent: Math.min(20, Math.max(0, Number(e.target.value) || 0)),
-                        })
-                      }
+                      value={s.assignmentContent}
+                      onChange={(e) => {
+                        const clamped = Math.min(20, Math.max(0, Number(e.target.value) || 0));
+                        void onUpdateAssessment({ ...s, assignmentContent: clamped });
+                      }}
                       className="w-full px-2 py-1 text-center font-mono border border-slate-200 rounded tabular-nums"
                     />
                   </td>
@@ -1299,13 +1353,11 @@ export const AssignmentEvalEditor: React.FC<{
                       type="number"
                       min={0}
                       max={10}
-                      defaultValue={s.assignmentPresentation}
-                      onBlur={(e) =>
-                        void onUpdateAssessment({
-                          ...s,
-                          assignmentPresentation: Math.min(10, Math.max(0, Number(e.target.value) || 0)),
-                        })
-                      }
+                      value={s.assignmentPresentation}
+                      onChange={(e) => {
+                        const clamped = Math.min(10, Math.max(0, Number(e.target.value) || 0));
+                        void onUpdateAssessment({ ...s, assignmentPresentation: clamped });
+                      }}
                       className="w-full px-2 py-1 text-center font-mono border border-slate-200 rounded tabular-nums"
                     />
                   </td>
@@ -1314,13 +1366,11 @@ export const AssignmentEvalEditor: React.FC<{
                       type="number"
                       min={0}
                       max={10}
-                      defaultValue={s.assignmentTimeliness}
-                      onBlur={(e) =>
-                        void onUpdateAssessment({
-                          ...s,
-                          assignmentTimeliness: Math.min(10, Math.max(0, Number(e.target.value) || 0)),
-                        })
-                      }
+                      value={s.assignmentTimeliness}
+                      onChange={(e) => {
+                        const clamped = Math.min(10, Math.max(0, Number(e.target.value) || 0));
+                        void onUpdateAssessment({ ...s, assignmentTimeliness: clamped });
+                      }}
                       className="w-full px-2 py-1 text-center font-mono border border-slate-200 rounded tabular-nums"
                     />
                   </td>

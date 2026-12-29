@@ -1,10 +1,16 @@
 import { initializeApp } from 'firebase/app';
 import {
+  createUserWithEmailAndPassword,
   getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
   reauthenticateWithPopup,
+  reload,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPopup,
+  updateProfile,
   type User,
 } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
@@ -57,6 +63,96 @@ export function getDocsAccessToken(): string | null {
 
 export function clearDocsAccessToken(): void {
   cachedDocsAccessToken = null;
+}
+
+function mapAuthError(err: unknown): string {
+  const code = (err as { code?: string })?.code || '';
+  switch (code) {
+    case 'auth/invalid-email':
+      return 'Please enter a valid email address.';
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'Incorrect email or password. Check your credentials or click "Create Account".';
+    case 'auth/email-already-in-use':
+      return 'An account with this email already exists. Switch to "Sign In" or reset your password.';
+    case 'auth/weak-password':
+      return 'Password must be at least 6 characters long.';
+    case 'auth/too-many-requests':
+      return 'Too many attempts. Please wait a minute and try again.';
+    case 'auth/operation-not-allowed':
+      return 'Email/Password sign-in is not enabled in Firebase Authentication yet. Please use "Continue with Google" or enable Email/Password in Firebase Console.';
+    case 'auth/popup-blocked':
+      return 'Popup was blocked by your browser. Please allow popups for this site and try again.';
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return 'Sign-in window was closed before completing. Please try again.';
+    case 'auth/network-request-failed':
+      return 'Network error while contacting authentication server. Check your connection and retry.';
+    default:
+      return err instanceof Error ? err.message : 'Authentication failed. Please try again.';
+  }
+}
+
+export async function signInWithEmail(email: string, password: string): Promise<User> {
+  try {
+    const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+    return cred.user;
+  } catch (err) {
+    throw new Error(mapAuthError(err));
+  }
+}
+
+export async function registerWithEmail(
+  name: string,
+  email: string,
+  password: string,
+): Promise<User> {
+  try {
+    const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+    const trimmedName = name.trim().slice(0, 120);
+    if (trimmedName) {
+      await updateProfile(cred.user, { displayName: trimmedName });
+    }
+    try {
+      await sendEmailVerification(cred.user);
+    } catch {
+      // Verification email can be resent from the workspace banner
+    }
+    return cred.user;
+  } catch (err) {
+    throw new Error(mapAuthError(err));
+  }
+}
+
+export async function sendResetEmail(email: string): Promise<void> {
+  const cleanEmail = email.trim();
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw new Error('Enter a valid email address first to receive a password reset link.');
+  }
+  try {
+    await sendPasswordResetEmail(auth, cleanEmail);
+  } catch (err) {
+    throw new Error(mapAuthError(err));
+  }
+}
+
+export async function resendVerificationEmail(): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('You must be signed in to send a verification email.');
+  try {
+    await sendEmailVerification(user);
+  } catch (err) {
+    throw new Error(mapAuthError(err));
+  }
+}
+
+export async function refreshAuthVerification(): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user) return false;
+  await reload(user);
+  await user.getIdToken(true);
+  return Boolean(auth.currentUser?.emailVerified);
 }
 
 export async function connectGoogleDocs(): Promise<{ user: User; accessToken: string }> {
