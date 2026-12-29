@@ -1,0 +1,130 @@
+{
+  "entities": {
+    "FacultyProfile": {
+      "title": "Faculty Profile",
+      "description": "Authenticated faculty member defaults and profile information (PII isolated to owner).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "designation": { "type": "string", "maxLength": 120 },
+        "department": { "type": "string", "maxLength": 150 },
+        "defaultAcademicYear": { "type": "string", "maxLength": 60 },
+        "hodTitle": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "displayName", "email", "designation", "department", "defaultAcademicYear", "hodTitle", "createdAt", "updatedAt"]
+    },
+    "FacultyTimetable": {
+      "title": "Faculty Timetable",
+      "description": "Individual Faculty Timetable with 6x7 schedule grid and course summary rows.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "department": { "type": "string", "maxLength": 150 },
+        "academicYear": { "type": "string", "maxLength": 60 },
+        "facultyName": { "type": "string", "maxLength": 150 },
+        "designation": { "type": "string", "maxLength": 120 },
+        "workloadPerWeek": { "type": "string", "maxLength": 40 },
+        "wef": { "type": "string", "maxLength": 60 },
+        "classesHandled": { "type": "string", "maxLength": 200 },
+        "slots": { "type": "array", "description": "Up to 42 occupied timetable slots across Mon-Sat x Periods 1-7." },
+        "courses": { "type": "array", "description": "Up to 20 course summary rows from the timetable." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "department", "academicYear", "facultyName", "designation", "workloadPerWeek", "wef", "classesHandled", "slots", "courses", "createdAt", "updatedAt"]
+    },
+    "CourseBinder": {
+      "title": "Course Binder",
+      "description": "Core metadata, scheduling configuration, and TOC status for a single course file.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "timetableId": { "type": "string", "maxLength": 128 },
+        "code": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "abbrev": { "type": "string", "maxLength": 30 },
+        "type": { "type": "string", "maxLength": 20 },
+        "yearSem": { "type": "string", "maxLength": 40 },
+        "department": { "type": "string", "maxLength": 150 },
+        "studentDepartment": { "type": "string", "maxLength": 150 },
+        "academicYear": { "type": "string", "maxLength": 60 },
+        "facultyName": { "type": "string", "maxLength": 150 },
+        "designation": { "type": "string", "maxLength": 120 },
+        "lectureHall": { "type": "string", "maxLength": 60 },
+        "groupCode": { "type": "string", "maxLength": 40 },
+        "credits": { "type": "string", "maxLength": 10 },
+        "ltpc": { "type": "string", "maxLength": 30 },
+        "weeklyHours": { "type": "integer" },
+        "semesterStart": { "type": "string", "maxLength": 20 },
+        "semesterEnd": { "type": "string", "maxLength": 20 },
+        "excludedDates": { "type": "array", "description": "Up to 80 excluded holiday or exam date strings (YYYY-MM-DD)." },
+        "tocMeta": { "type": "object", "description": "TOC manual overrides, CIAT grid checks, and Other Assessments rows." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "timetableId", "code", "title", "abbrev", "type", "yearSem", "department", "studentDepartment", "academicYear", "facultyName", "designation", "lectureHall", "groupCode", "credits", "ltpc", "weeklyHours", "semesterStart", "semesterEnd", "excludedDates", "tocMeta", "createdAt", "updatedAt"]
+    },
+    "StudentRecord": {
+      "title": "Student Record",
+      "description": "Individual student entry under a course binder for nominal list, assignment rubrics, retest, and slow learners.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "regNo": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "residence": { "type": "string", "enum": ["Day Scholar", "Hosteller", ""] },
+        "remarks": { "type": "string", "maxLength": 200 },
+        "isSlowLearner": { "type": "boolean" },
+        "retestAttended": { "type": "boolean" },
+        "assignmentContent": { "type": "number" },
+        "assignmentPresentation": { "type": "number" },
+        "assignmentTimeliness": { "type": "number" },
+        "orderIndex": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "courseId", "regNo", "name", "residence", "remarks", "isSlowLearner", "retestAttended", "assignmentContent", "assignmentPresentation", "assignmentTimeliness", "orderIndex", "createdAt", "updatedAt"]
+    },
+    "CourseDocument": {
+      "title": "Course Document",
+      "description": "Structured IQAC document payload stored as a native map under a course binder.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "docType": { "type": "string", "enum": ["syllabus", "lesson_plan", "lecture_notes", "course_feedback", "faculty_feedback", "committee_minutes", "assignment_qp", "assignment_answer_key", "ciat_qp_1", "ciat_qp_2", "ciat_qp_3", "ciat_answer_key_1", "ciat_answer_key_2", "ciat_answer_key_3", "retest_slow_learners", "remedial_measures"] },
+        "payload": { "type": "object", "description": "Native Firestore map representing the document fields." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "courseId", "docType", "payload", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/facultyProfiles/{uid}": {
+      "schema": { "$ref": "#/entities/FacultyProfile" },
+      "description": "Private faculty profile and defaults strictly readable/writable only by the owning faculty member."
+    },
+    "/timetables/{timetableId}": {
+      "schema": { "$ref": "#/entities/FacultyTimetable" },
+      "description": "Individual Faculty Timetables owned by a single faculty UID."
+    },
+    "/courses/{courseId}": {
+      "schema": { "$ref": "#/entities/CourseBinder" },
+      "description": "Course File Binders owned by a single faculty UID."
+    },
+    "/courses/{courseId}/students/{studentId}": {
+      "schema": { "$ref": "#/entities/StudentRecord" },
+      "description": "Student nominal list and rubric scores scoped beneath an owned course binder."
+    },
+    "/courses/{courseId}/documents/{docKey}": {
+      "schema": { "$ref": "#/entities/CourseDocument" },
+      "description": "Individual IQAC document payloads scoped beneath an owned course binder."
+    }
+  }
+}

@@ -1,0 +1,245 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-sasurie-navy: #1b365d;
+  --color-sasurie-navy-dark: #122542;
+  --color-sasurie-red: #b91c1c;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: #f8fafc;
+    color: #0f172a;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Official Sasurie IQAC Document Sheet Styling */
+.iqac-paper {
+  font-family: "Times New Roman", Times, Georgia, serif;
+  color: #000000;
+  background-color: #ffffff;
+  box-sizing: border-box;
+  line-height: 1.25;
+}
+
+.iqac-sheet-portrait {
+  width: 210mm;
+  min-height: 297mm;
+  padding: 8mm 10mm;
+  margin: 0 auto;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12), 0 0 0 1px rgba(15, 23, 42, 0.08);
+  box-sizing: border-box;
+  position: relative;
+}
+
+.iqac-sheet-landscape {
+  width: 297mm;
+  min-height: 210mm;
+  padding: 7mm 9mm;
+  margin: 0 auto;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12), 0 0 0 1px rgba(15, 23, 42, 0.08);
+  box-sizing: border-box;
+  position: relative;
+}
+
+.iqac-double-frame {
+  border: 5px double #000000;
+  padding: 5mm 6mm;
+  min-height: calc(297mm - 18mm);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  position: relative;
+}
+
+.iqac-double-frame-landscape {
+  border: 5px double #000000;
+  padding: 4.5mm 6mm;
+  min-height: calc(210mm - 15mm);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  position: relative;
+}
+
+.iqac-gold-frame {
+  border: 2.25px solid #000000;
+  padding: 4mm 5mm;
+  min-height: calc(297mm - 18mm);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+
+.iqac-header-box {
+  border: 2.4px solid #000000;
+}
+
+.iqac-header-divider {
+  border-bottom: 1.8px solid #000000;
+}
+
+.iqac-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: "Times New Roman", Times, Georgia, serif;
+  color: #000000;
+}
+
+.iqac-table th,
+.iqac-table td {
+  border: 1.75px solid #000000;
+  padding: 3px 5px;
+  vertical-align: middle;
+}
+
+/* Optional standard thin-line toggle inside Template Editor */
+.iqac-standard-lines .iqac-double-frame,
+.iqac-standard-lines .iqac-double-frame-landscape {
+  border: 3.5px double #000000;
+}
+.iqac-standard-lines .iqac-gold-frame {
+  border: 1.25px solid #6b633c;
+}
+.iqac-standard-lines .iqac-header-box {
+  border: 1.6px solid #000000;
+}
+.iqac-standard-lines .iqac-header-divider {
+  border-bottom: 1px solid #000000;
+}
+.iqac-standard-lines .iqac-table th,
+.iqac-standard-lines .iqac-table td {
+  border: 1px solid #000000;
+}
+
+.iqac-vertical-text {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  white-space: nowrap;
+  display: inline-block;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.iqac-break-cell {
+  background-color: #dce6f1 !important;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+/* Smooth print output */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 6mm;
+  }
+
+  @page portrait_page {
+    size: A4 portrait;
+    margin: 6mm;
+  }
+
+  @page landscape_page {
+    size: A4 landscape;
+    margin: 6mm;
+  }
+
+  html,
+  body,
+  #root {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .iqac-sheet-portrait {
+    page: portrait_page;
+  }
+
+  .iqac-sheet-landscape {
+    page: landscape_page;
+  }
+
+  .iqac-sheet-portrait,
+  .iqac-sheet-landscape {
+    box-shadow: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    min-height: auto !important;
+  }
+
+  .iqac-page-break {
+    page-break-after: always;
+    break-after: page;
+  }
+
+  .iqac-avoid-break {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  .iqac-break-cell {
+    background-color: #dce6f1 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}
+
+.print-only {
+  display: none;
+}
+
+/* Print preview container scaling on narrower screens */
+.sheet-preview-stage {
+  background: #e2e8f0;
+  padding: 24px;
+  overflow-x: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+@media print {
+  .sheet-preview-stage {
+    background: #ffffff !important;
+    padding: 0 !important;
+    gap: 0 !important;
+    overflow: visible !important;
+  }
+}

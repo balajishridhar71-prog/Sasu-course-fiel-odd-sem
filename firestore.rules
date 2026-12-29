@@ -1,0 +1,317 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable global primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(ownerId) {
+      return isSignedIn() && request.auth.uid == ownerId;
+    }
+
+    function isValidStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidNonEmptyStr(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function ownsCourse(courseId) {
+      return exists(/databases/$(database)/documents/courses/$(courseId))
+        && get(/databases/$(database)/documents/courses/$(courseId)).data.ownerId == request.auth.uid;
+    }
+
+    // Entity validators (never use existing() or diff() inside these helpers)
+    function isValidFacultyProfile(data) {
+      return data.keys().hasAll([
+          'ownerId', 'displayName', 'email', 'designation',
+          'department', 'defaultAcademicYear', 'hodTitle', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'displayName', 'email', 'designation',
+          'department', 'defaultAcademicYear', 'hodTitle', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && isValidNonEmptyStr(data.displayName, 120)
+        && isValidStr(data.email, 200)
+        && isValidStr(data.designation, 120)
+        && isValidStr(data.department, 150)
+        && isValidStr(data.defaultAcademicYear, 60)
+        && isValidStr(data.hodTitle, 80)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTimetable(data) {
+      return data.keys().hasAll([
+          'ownerId', 'department', 'academicYear', 'facultyName',
+          'designation', 'workloadPerWeek', 'wef', 'classesHandled',
+          'slots', 'courses', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'department', 'academicYear', 'facultyName',
+          'designation', 'workloadPerWeek', 'wef', 'classesHandled',
+          'slots', 'courses', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && isValidStr(data.department, 150)
+        && isValidStr(data.academicYear, 60)
+        && isValidStr(data.facultyName, 150)
+        && isValidStr(data.designation, 120)
+        && isValidStr(data.workloadPerWeek, 40)
+        && isValidStr(data.wef, 60)
+        && isValidStr(data.classesHandled, 200)
+        && data.slots is list && data.slots.size() <= 42
+        && (data.slots.size() == 0 || data.slots[0] is map)
+        && data.courses is list && data.courses.size() <= 20
+        && (data.courses.size() == 0 || data.courses[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCourseBinder(data) {
+      return data.keys().hasAll([
+          'ownerId', 'timetableId', 'code', 'title', 'abbrev', 'type',
+          'yearSem', 'department', 'studentDepartment', 'academicYear',
+          'facultyName', 'designation', 'lectureHall', 'groupCode',
+          'credits', 'ltpc', 'weeklyHours', 'semesterStart', 'semesterEnd',
+          'excludedDates', 'tocMeta', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'timetableId', 'code', 'title', 'abbrev', 'type',
+          'yearSem', 'department', 'studentDepartment', 'academicYear',
+          'facultyName', 'designation', 'lectureHall', 'groupCode',
+          'credits', 'ltpc', 'weeklyHours', 'semesterStart', 'semesterEnd',
+          'excludedDates', 'tocMeta', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && isValidStr(data.timetableId, 128)
+        && isValidNonEmptyStr(data.code, 40)
+        && isValidNonEmptyStr(data.title, 200)
+        && isValidStr(data.abbrev, 30)
+        && isValidStr(data.type, 20)
+        && isValidStr(data.yearSem, 40)
+        && isValidStr(data.department, 150)
+        && isValidStr(data.studentDepartment, 150)
+        && isValidStr(data.academicYear, 60)
+        && isValidStr(data.facultyName, 150)
+        && isValidStr(data.designation, 120)
+        && isValidStr(data.lectureHall, 60)
+        && isValidStr(data.groupCode, 40)
+        && isValidStr(data.credits, 10)
+        && isValidStr(data.ltpc, 30)
+        && data.weeklyHours is int && data.weeklyHours >= 0 && data.weeklyHours <= 40
+        && isValidStr(data.semesterStart, 20)
+        && isValidStr(data.semesterEnd, 20)
+        && data.excludedDates is list && data.excludedDates.size() <= 80
+        && (data.excludedDates.size() == 0 || data.excludedDates[0] is string)
+        && data.tocMeta is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudentRecord(data, courseId) {
+      return data.keys().hasAll([
+          'ownerId', 'courseId', 'regNo', 'name', 'residence', 'remarks',
+          'isSlowLearner', 'retestAttended', 'assignmentContent',
+          'assignmentPresentation', 'assignmentTimeliness', 'orderIndex',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'courseId', 'regNo', 'name', 'residence', 'remarks',
+          'isSlowLearner', 'retestAttended', 'assignmentContent',
+          'assignmentPresentation', 'assignmentTimeliness', 'orderIndex',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.courseId == courseId
+        && isValidId(data.courseId)
+        && isValidNonEmptyStr(data.regNo, 40)
+        && isValidNonEmptyStr(data.name, 150)
+        && data.residence in ['Day Scholar', 'Hosteller', '']
+        && isValidStr(data.remarks, 200)
+        && data.isSlowLearner is bool
+        && data.retestAttended is bool
+        && data.assignmentContent is number && data.assignmentContent >= 0 && data.assignmentContent <= 20
+        && data.assignmentPresentation is number && data.assignmentPresentation >= 0 && data.assignmentPresentation <= 10
+        && data.assignmentTimeliness is number && data.assignmentTimeliness >= 0 && data.assignmentTimeliness <= 10
+        && data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCourseDocument(data, courseId, docKey) {
+      return data.keys().hasAll(['ownerId', 'courseId', 'docType', 'payload', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'courseId', 'docType', 'payload', 'createdAt', 'updatedAt'])
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.courseId == courseId
+        && isValidId(data.courseId)
+        && data.docType == docKey
+        && data.docType in [
+          'syllabus', 'lesson_plan', 'lecture_notes', 'course_feedback',
+          'faculty_feedback', 'committee_minutes', 'assignment_qp',
+          'assignment_answer_key', 'ciat_qp_1', 'ciat_qp_2', 'ciat_qp_3',
+          'ciat_answer_key_1', 'ciat_answer_key_2', 'ciat_answer_key_3',
+          'retest_slow_learners', 'remedial_measures'
+        ]
+        && data.payload is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // 1. Faculty Profiles (PII isolated to owner only)
+    match /facultyProfiles/{uid} {
+      allow get: if isValidId(uid) && isOwner(uid);
+      allow list: if false;
+      allow create: if isVerified() && isValidId(uid) && uid == request.auth.uid
+        && isValidFacultyProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(uid) && isOwner(uid)
+        && isValidFacultyProfile(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'email', 'designation', 'department',
+          'defaultAcademicYear', 'hodTitle', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 2. Individual Faculty Timetables
+    match /timetables/{timetableId} {
+      allow get: if isValidId(timetableId) && isOwner(existing().ownerId);
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerified() && isValidId(timetableId)
+        && isValidTimetable(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(timetableId) && isOwner(existing().ownerId)
+        && isValidTimetable(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'department', 'academicYear', 'facultyName', 'designation',
+          'workloadPerWeek', 'wef', 'classesHandled', 'slots', 'courses', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(timetableId) && isOwner(existing().ownerId);
+    }
+
+    // 3. Course File Binders
+    match /courses/{courseId} {
+      allow get: if isValidId(courseId) && isOwner(existing().ownerId);
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerified() && isValidId(courseId)
+        && isValidCourseBinder(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(courseId) && isOwner(existing().ownerId)
+        && isValidCourseBinder(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update core course details & schedule config
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'timetableId', 'code', 'title', 'abbrev', 'type', 'yearSem',
+            'department', 'studentDepartment', 'academicYear', 'facultyName',
+            'designation', 'lectureHall', 'groupCode', 'credits', 'ltpc',
+            'weeklyHours', 'semesterStart', 'semesterEnd', 'excludedDates', 'updatedAt'
+          ])
+          ||
+          // Action: Update Table of Contents checklist metadata
+          incoming().diff(existing()).affectedKeys().hasOnly(['tocMeta', 'updatedAt'])
+        );
+      allow delete: if isVerified() && isValidId(courseId) && isOwner(existing().ownerId);
+
+      // 3a. Student Nominal List & Rubric Scores
+      match /students/{studentId} {
+        allow get: if isValidId(courseId) && isValidId(studentId)
+          && isOwner(existing().ownerId) && ownsCourse(courseId);
+        allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+        allow create: if isVerified() && isValidId(courseId) && isValidId(studentId)
+          && isValidStudentRecord(incoming(), courseId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && ownsCourse(courseId);
+        allow update: if isVerified() && isValidId(courseId) && isValidId(studentId)
+          && isValidStudentRecord(incoming(), courseId)
+          && isOwner(existing().ownerId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().courseId == existing().courseId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && ownsCourse(courseId)
+          && (
+            // Action: Update nominal roll profile
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'regNo', 'name', 'residence', 'remarks', 'orderIndex', 'updatedAt'
+            ])
+            ||
+            // Action: Update assessment / retest / slow learner status
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'isSlowLearner', 'retestAttended', 'assignmentContent',
+              'assignmentPresentation', 'assignmentTimeliness', 'remarks', 'updatedAt'
+            ])
+          );
+        allow delete: if isVerified() && isValidId(courseId) && isValidId(studentId)
+          && isOwner(existing().ownerId) && ownsCourse(courseId);
+      }
+
+      // 3b. Course IQAC Documents
+      match /documents/{docKey} {
+        allow get: if isValidId(courseId) && isValidId(docKey)
+          && isOwner(existing().ownerId) && ownsCourse(courseId);
+        allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+        allow create: if isVerified() && isValidId(courseId) && isValidId(docKey)
+          && isValidCourseDocument(incoming(), courseId, docKey)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && ownsCourse(courseId);
+        allow update: if isVerified() && isValidId(courseId) && isValidId(docKey)
+          && isValidCourseDocument(incoming(), courseId, docKey)
+          && isOwner(existing().ownerId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().courseId == existing().courseId
+          && incoming().docType == existing().docType
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && ownsCourse(courseId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['payload', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(courseId) && isValidId(docKey)
+          && isOwner(existing().ownerId) && ownsCourse(courseId);
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Sasurie IQAC Course File Manager",
+  "description": "Manage, auto-schedule, and export print-ready Sasurie College of Engineering IQAC course files directly from an Individual Faculty Timetable.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
