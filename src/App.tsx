@@ -89,6 +89,7 @@ import {
 import {
   auth,
   clearDocsAccessToken,
+  FIREBASE_PROJECT_ID,
   googleProvider,
   refreshAuthVerification,
   registerWithEmail,
@@ -282,6 +283,7 @@ function CourseFileApp() {
   const [newCourseModalOpen, setNewCourseModalOpen] = useState(false);
   const [newCourseDraft, setNewCourseDraft] = useState({ code: '', title: '', abbrev: '', yearSem: 'III/V', credits: '3' });
   const [authMode, setAuthMode] = useState<'signin' | 'register'>('signin');
+  const [showEmailAuth, setShowEmailAuth] = useState(false);
   const [authName, setAuthName] = useState('');
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
@@ -1699,115 +1701,157 @@ function CourseFileApp() {
               {signingIn && <Loader2 className="w-4 h-4 animate-spin" />}
               Continue with Google
             </button>
+            <p className="text-[11px] text-emerald-700 text-center mt-2">
+              Ready to use now · Instant cloud save &amp; Google Docs sync
+            </p>
           </div>
 
-          <div className="my-5 flex items-center gap-3 text-[11px] text-slate-400">
-            <div className="flex-1 h-px bg-slate-200" />
-            <span>or use email &amp; password</span>
-            <div className="flex-1 h-px bg-slate-200" />
-          </div>
+          {!showEmailAuth && authError && (
+            <div className="mt-4 text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
+              {authError}
+            </div>
+          )}
 
-          <div className="flex p-0.5 bg-slate-100 rounded-md mb-4 text-xs font-medium">
+          <div className="mt-5 pt-4 border-t border-slate-200">
             <button
               type="button"
               onClick={() => {
-                setAuthMode('signin');
+                setShowEmailAuth((prev) => !prev);
                 setAuthError('');
                 setAuthNotice('');
               }}
-              className={`flex-1 py-1.5 rounded transition-colors ${
-                authMode === 'signin' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-              }`}
+              className="w-full text-center text-xs font-medium text-slate-600 hover:text-[#1B365D] transition-colors"
             >
-              Sign In
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setAuthMode('register');
-                setAuthError('');
-                setAuthNotice('');
-              }}
-              className={`flex-1 py-1.5 rounded transition-colors ${
-                authMode === 'register' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Create Account
+              {showEmailAuth
+                ? 'Hide Email & Password Sign-In'
+                : 'Use Email & Password instead (requires Firebase Console)'}
             </button>
           </div>
 
-          <form onSubmit={handleEmailAuthSubmit} className="space-y-3">
-            {authMode === 'register' && (
-              <label className="block">
-                <span className="block text-xs font-medium text-slate-600 mb-1">Faculty Name</span>
-                <input
-                  type="text"
-                  required
-                  maxLength={120}
-                  value={authName}
-                  placeholder="Dr. / Prof. Full Name"
-                  onChange={(e) => setAuthName(e.target.value)}
-                  className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-md"
-                />
-              </label>
-            )}
-            <label className="block">
-              <span className="block text-xs font-medium text-slate-600 mb-1">Email Address</span>
-              <input
-                type="email"
-                required
-                autoComplete="email"
-                value={authEmail}
-                placeholder="faculty@sasurie.edu"
-                onChange={(e) => setAuthEmail(e.target.value)}
-                className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-md"
-              />
-            </label>
-            <label className="block">
-              <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-medium text-slate-600">Password</span>
-                {authMode === 'signin' && (
-                  <button
-                    type="button"
-                    onClick={() => void handleForgotPassword()}
-                    className="text-[11px] text-[#1B365D] hover:underline"
-                  >
-                    Forgot password?
-                  </button>
+          {showEmailAuth && (
+            <div className="mt-4">
+              <div className="flex p-0.5 bg-slate-100 rounded-md mb-4 text-xs font-medium">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('signin');
+                    setAuthError('');
+                    setAuthNotice('');
+                  }}
+                  className={`flex-1 py-1.5 rounded transition-colors ${
+                    authMode === 'signin' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('register');
+                    setAuthError('');
+                    setAuthNotice('');
+                  }}
+                  className={`flex-1 py-1.5 rounded transition-colors ${
+                    authMode === 'register' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Create Account
+                </button>
+              </div>
+
+              <form onSubmit={handleEmailAuthSubmit} className="space-y-3">
+                {authMode === 'register' && (
+                  <label className="block">
+                    <span className="block text-xs font-medium text-slate-600 mb-1">Faculty Name</span>
+                    <input
+                      type="text"
+                      required
+                      maxLength={120}
+                      value={authName}
+                      placeholder="Dr. / Prof. Full Name"
+                      onChange={(e) => setAuthName(e.target.value)}
+                      className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-md"
+                    />
+                  </label>
                 )}
-              </div>
-              <input
-                type="password"
-                required
-                minLength={6}
-                autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'}
-                value={authPassword}
-                placeholder="Minimum 6 characters"
-                onChange={(e) => setAuthPassword(e.target.value)}
-                className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-md"
-              />
-            </label>
+                <label className="block">
+                  <span className="block text-xs font-medium text-slate-600 mb-1">Email Address</span>
+                  <input
+                    type="email"
+                    required
+                    autoComplete="email"
+                    value={authEmail}
+                    placeholder="faculty@sasurie.edu"
+                    onChange={(e) => setAuthEmail(e.target.value)}
+                    className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-md"
+                  />
+                </label>
+                <label className="block">
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-xs font-medium text-slate-600">Password</span>
+                    {authMode === 'signin' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleForgotPassword()}
+                        className="text-[11px] text-[#1B365D] hover:underline"
+                      >
+                        Forgot password?
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'}
+                    value={authPassword}
+                    placeholder="Minimum 6 characters"
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-md"
+                  />
+                </label>
 
-            {authError && (
-              <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
-                {authError}
-              </div>
-            )}
-            {authNotice && (
-              <div className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md px-3 py-2">
-                {authNotice}
-              </div>
-            )}
+                {authError && (
+                  <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2.5 space-y-2">
+                    <p>{authError}</p>
+                    {authError.includes('not enabled in Firebase Authentication') && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => void handleSignIn()}
+                          className="px-2.5 py-1 text-[11px] font-medium text-white bg-[#1B365D] rounded hover:bg-[#122542]"
+                        >
+                          Sign in with Google
+                        </button>
+                        <a
+                          href={`https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/providers`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2.5 py-1 text-[11px] font-medium text-[#1B365D] bg-white border border-slate-300 rounded hover:bg-slate-50"
+                        >
+                          Enable in Firebase Console
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                )}
+                {authNotice && (
+                  <div className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md px-3 py-2">
+                    {authNotice}
+                  </div>
+                )}
 
-            <button
-              type="submit"
-              disabled={signingIn}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-[#1B365D] bg-white border border-[#1B365D] rounded-md hover:bg-slate-50 disabled:opacity-60 transition-colors"
-            >
-              {signingIn && <Loader2 className="w-4 h-4 animate-spin" />}
-              {authMode === 'signin' ? 'Sign In with Email' : 'Create Faculty Account'}
-            </button>
-          </form>
+                <button
+                  type="submit"
+                  disabled={signingIn}
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-[#1B365D] bg-white border border-[#1B365D] rounded-md hover:bg-slate-50 disabled:opacity-60 transition-colors"
+                >
+                  {signingIn && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {authMode === 'signin' ? 'Sign In with Email' : 'Create Faculty Account'}
+                </button>
+              </form>
+            </div>
+          )}
 
           <p className="text-[11px] text-slate-500 text-center mt-4">
             Private multi-faculty cloud workspace · Department of Civil Engineering
