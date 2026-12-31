@@ -89,8 +89,10 @@ import {
 import {
   auth,
   clearDocsAccessToken,
+  completeGoogleRedirectSignIn,
   FIREBASE_PROJECT_ID,
   googleProvider,
+  isEmbeddedFrame,
   mapAuthError,
   refreshAuthVerification,
   registerWithEmail,
@@ -98,6 +100,7 @@ import {
   sendResetEmail,
   setDocsAccessToken,
   signInWithEmail,
+  signInWithGoogleRedirect,
 } from './lib/firebase';
 import { downloadContainerAsWord } from './lib/exportWord';
 import { downloadContainerAsPdf } from './lib/exportPdf';
@@ -303,13 +306,19 @@ function CourseFileApp() {
     }, 4500);
   }, []);
 
-  // Auth listener
+  // Auth listener & redirect sign-in completion (for standalone/mobile deployments)
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
       setIsEmailVerified(Boolean(nextUser?.emailVerified));
       setAuthReady(true);
     });
+    if (!isEmbeddedFrame()) {
+      void completeGoogleRedirectSignIn().catch((err) => {
+        const msg = mapAuthError(err);
+        setAuthError(msg);
+      });
+    }
     return unsub;
   }, []);
 
@@ -571,10 +580,36 @@ function CourseFileApp() {
         setDocsAccessToken(cred.accessToken);
       }
     } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/popup-blocked' && !isEmbeddedFrame()) {
+        try {
+          await signInWithGoogleRedirect();
+          return;
+        } catch (redirErr) {
+          const msg = mapAuthError(redirErr);
+          setAuthError(msg);
+          toast(msg, 'error');
+        }
+      } else {
+        const msg = mapAuthError(err);
+        setAuthError(msg);
+        toast(msg, 'error');
+      }
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleRedirectSignIn = async () => {
+    setSigningIn(true);
+    setAuthError('');
+    setAuthNotice('');
+    try {
+      await signInWithGoogleRedirect();
+    } catch (err) {
       const msg = mapAuthError(err);
       setAuthError(msg);
       toast(msg, 'error');
-    } finally {
       setSigningIn(false);
     }
   };
@@ -1705,6 +1740,16 @@ function CourseFileApp() {
             <p className="text-[11px] text-emerald-700 text-center mt-2">
               Ready to use now · Instant cloud save &amp; Google Docs sync
             </p>
+            {!isEmbeddedFrame() && (
+              <button
+                type="button"
+                disabled={signingIn}
+                onClick={() => void handleRedirectSignIn()}
+                className="w-full mt-2 text-center text-[11px] font-medium text-[#1B365D] hover:underline disabled:opacity-50"
+              >
+                Popup blocked? Sign in using full-page redirect
+              </button>
+            )}
           </div>
 
           {!showEmailAuth && authError && (
