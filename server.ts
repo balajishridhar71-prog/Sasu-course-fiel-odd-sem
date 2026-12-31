@@ -121,6 +121,225 @@ async function createApp() {
     res.json({ ok: true });
   });
 
+  // --- Guest User Fixed Username & Password Authentication (Server-Verified) ---
+  const GUEST_AUTH_PATH = path.resolve(__dirname, 'data', 'guest_auth.json');
+  const GUEST_SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+  const GUEST_TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
+  const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+
+  interface StoredGuestAuth {
+    username: string;
+    salt: string;
+    hash: string;
+    createdAt: string;
+  }
+
+  function isGuestRateLimited(ip: string): boolean {
+    const now = Date.now();
+    const rec = loginAttempts.get(ip);
+    if (!rec || now > rec.resetAt) {
+      loginAttempts.set(ip, { count: 1, resetAt: now + 5 * 60 * 1000 });
+      return false;
+    }
+    rec.count += 1;
+    return rec.count > 12;
+  }
+
+  function safeEqualStrings(a: string, b: string): boolean {
+    const hashA = crypto.createHash('sha256').update(a, 'utf8').digest();
+    const hashB = crypto.createHash('sha256').update(b, 'utf8').digest();
+    return crypto.timingSafeEqual(hashA, hashB);
+  }
+
+  function readStoredGuestAuth(): StoredGuestAuth | null {
+    try {
+      if (!fs.existsSync(GUEST_AUTH_PATH)) return null;
+      const parsed = JSON.parse(fs.readFileSync(GUEST_AUTH_PATH, 'utf8')) as Partial<StoredGuestAuth>;
+      if (
+        typeof parsed.username === 'string' &&
+        typeof parsed.salt === 'string' &&
+        typeof parsed.hash === 'string'
+      ) {
+        return {
+          username: parsed.username,
+          salt: parsed.salt,
+          hash: parsed.hash,
+          createdAt: typeof parsed.createdAt === 'string' ? parsed.createdAt : '',
+        };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  function signGuestToken(username: string): string {
+    const payload = Buffer.from(
+      JSON.stringify({
+        sub: `guest_${username.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64)}`,
+        username,
+        role: 'guest',
+        exp: Date.now() + GUEST_TOKEN_TTL_MS,
+      }),
+      'utf8',
+    ).toString('base64url');
+    const sig = crypto
+      .createHmac('sha256', GUEST_SESSION_SECRET)
+      .update(payload)
+      .digest('base64url');
+    return `${payload}.${sig}`;
+  }
+
+  function verifyGuestToken(token: string): { username: string; role: 'guest' } | null {
+    const parts = token.split('.');
+    if (parts.length !== 2) return null;
+    const [payloadB64, sigB64] = parts;
+    if (!payloadB64 || !sigB64) return null;
+    const expectedSig = crypto
+      .createHmac('sha256', GUEST_SESSION_SECRET)
+      .update(payloadB64)
+      .digest('base64url');
+    if (!safeEqualStrings(sigB64, expectedSig)) return null;
+    try {
+      const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
+        username?: unknown;
+        role?: unknown;
+        exp?: unknown;
+      };
+      if (
+        payload.role !== 'guest' ||
+        typeof payload.username !== 'string' ||
+        typeof payload.exp !== 'number' ||
+        Date.now() > payload.exp
+      ) {
+        return null;
+      }
+      return { username: payload.username, role: 'guest' };
+    } catch {
+      return null;
+    }
+  }
+
+  function getEnvGuestConfig(): { username: string; password: string } | null {
+    const pw = process.env.GUEST_PASSWORD || '';
+    if (!pw) return null;
+    const uname = (process.env.GUEST_USERNAME || 'guest').trim();
+    return { username: uname || 'guest', password: pw };
+  }
+
+  app.get('/api/guest-auth/status', (_req, res) => {
+    if (getEnvGuestConfig()) {
+      res.json({ configured: true, source: 'env' });
+      return;
+    }
+    if (readStoredGuestAuth()) {
+      res.json({ configured: true, source: 'setup' });
+      return;
+    }
+    res.json({ configured: false, source: 'none' });
+  });
+
+  app.post('/api/guest-auth/setup', (req, res) => {
+    const clientIp = String(req.ip || req.socket.remoteAddress || 'unknown');
+    if (isGuestRateLimited(clientIp)) {
+      res.status(429).json({ error: 'Too many attempts. Please wait a few minutes and try again.' });
+      return;
+    }
+    if (getEnvGuestConfig() || readStoredGuestAuth()) {
+      res.status(409).json({ error: 'Guest credentials are already configured. Please sign in.' });
+      return;
+    }
+    const body = req.body ?? {};
+    const username = typeof body.username === 'string' ? body.username.trim() : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!/^[a-zA-Z0-9._@-]{3,60}$/.test(username)) {
+      res.status(400).json({ error: 'Username must be 3–60 characters (letters, numbers, ., _, @, or -).' });
+      return;
+    }
+    if (password.length < 6 || password.length > 128) {
+      res.status(400).json({ error: 'Password must be between 6 and 128 characters.' });
+      return;
+    }
+    const salt = crypto.randomBytes(16).toString('hex');
+    const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+    const record: StoredGuestAuth = {
+      username,
+      salt,
+      hash,
+      createdAt: new Date().toISOString(),
+    };
+    try {
+      fs.mkdirSync(path.dirname(GUEST_AUTH_PATH), { recursive: true });
+      fs.writeFileSync(GUEST_AUTH_PATH, JSON.stringify(record, null, 2), { encoding: 'utf8', flag: 'wx' });
+    } catch (err: unknown) {
+      if ((err as NodeJS.ErrnoException)?.code === 'EEXIST') {
+        res.status(409).json({ error: 'Guest credentials were already configured. Please sign in.' });
+        return;
+      }
+      res.status(500).json({ error: 'Could not save guest login setup.' });
+      return;
+    }
+    const token = signGuestToken(username);
+    res.status(201).json({
+      token,
+      user: { username, displayName: 'Guest Faculty', role: 'guest' },
+    });
+  });
+
+  app.post('/api/guest-auth/login', (req, res) => {
+    const clientIp = String(req.ip || req.socket.remoteAddress || 'unknown');
+    if (isGuestRateLimited(clientIp)) {
+      res.status(429).json({ error: 'Too many login attempts. Please wait a few minutes and try again.' });
+      return;
+    }
+    const body = req.body ?? {};
+    const username = typeof body.username === 'string' ? body.username.trim() : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!username || !password || username.length > 100 || password.length > 128) {
+      res.status(400).json({ error: 'Please enter both username and password.' });
+      return;
+    }
+
+    const envCfg = getEnvGuestConfig();
+    if (envCfg) {
+      const userOk = safeEqualStrings(username.toLowerCase(), envCfg.username.toLowerCase());
+      const passOk = safeEqualStrings(password, envCfg.password);
+      if (!userOk || !passOk) {
+        res.status(401).json({ error: 'Invalid guest username or password.' });
+        return;
+      }
+      const token = signGuestToken(envCfg.username);
+      res.json({ token, user: { username: envCfg.username, displayName: 'Guest Faculty', role: 'guest' } });
+      return;
+    }
+
+    const stored = readStoredGuestAuth();
+    if (!stored) {
+      res.status(409).json({ error: 'Guest login is not configured yet. Set a username and password first.' });
+      return;
+    }
+    const derivedHex = crypto.scryptSync(password, stored.salt, 64).toString('hex');
+    const userOk = safeEqualStrings(username.toLowerCase(), stored.username.toLowerCase());
+    const passOk = crypto.timingSafeEqual(Buffer.from(derivedHex, 'hex'), Buffer.from(stored.hash, 'hex'));
+    if (!userOk || !passOk) {
+      res.status(401).json({ error: 'Invalid guest username or password.' });
+      return;
+    }
+    const token = signGuestToken(stored.username);
+    res.json({ token, user: { username: stored.username, displayName: 'Guest Faculty', role: 'guest' } });
+  });
+
+  app.get('/api/guest-auth/me', (req, res) => {
+    const authHeader = String(req.headers.authorization || '');
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const verified = token ? verifyGuestToken(token) : null;
+    if (!verified) {
+      res.status(401).json({ error: 'Invalid or expired guest session.' });
+      return;
+    }
+    res.json({ user: { username: verified.username, displayName: 'Guest Faculty', role: 'guest' } });
+  });
+
   // Upload an original document (PDF, Word, Excel, PPT, Image, CSV, TXT) preserving exact binary format
   app.post('/api/uploads', (req, res) => {
     try {
