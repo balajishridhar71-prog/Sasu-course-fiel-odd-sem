@@ -270,6 +270,8 @@ export interface LessonPlanParseOptions {
   targetUnit: LessonUnit | 'auto';
   stripSerialCol: 'auto' | 'yes' | 'no';
   skipHeaderRows: boolean;
+  defaultCo?: string;
+  defaultBtLevel?: string;
 }
 
 /**
@@ -340,8 +342,8 @@ export function buildLessonRowsFromGrid(
 
     const topic = isSingleCol ? stripListBullet(cols[0] || '') : (cols[0] || '').trim();
     const ilo = (cols[1] || '').trim();
-    const coMapped = (cols[2] || '').trim() || `CO${unitNum}`;
-    const btLevel = (cols[3] || '').trim() || 'K2';
+    const coMapped = (cols[2] || '').trim() || options.defaultCo?.trim() || `CO${unitNum}`;
+    const btLevel = (cols[3] || '').trim() || options.defaultBtLevel?.trim() || 'K2';
     const plannedDate = (cols[4] || '').trim();
     const plannedPeriod = (cols[5] || '').trim();
     const actualDate = (cols[6] || '').trim();

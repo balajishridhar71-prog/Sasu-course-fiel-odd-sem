@@ -23,7 +23,8 @@ import {
   parseDocxLessonPlan,
   stripListBullet,
 } from '../lib/tablePaste';
-import { LessonPlanBulkPasteModal } from './LessonPlanBulkPasteModal';
+import { LessonPlanBulkPasteModal, type StagedUnitApply } from './LessonPlanBulkPasteModal';
+import { BulkEntryButton, SectionBulkEntryModal } from './SectionBulkEntryModal';
 import { WordLikeCell } from './WordLikeCell';
 
 interface LessonPlanEditorProps {
@@ -100,6 +101,7 @@ export const LessonPlanEditor: React.FC<LessonPlanEditorProps> = ({
   const [drafting, setDrafting] = useState(false);
   const [importingDocx, setImportingDocx] = useState(false);
   const [pasteModalUnit, setPasteModalUnit] = useState<LessonUnit | 'auto' | null>(null);
+  const [sectionBulkModal, setSectionBulkModal] = useState<'outcomes' | 'po_matrix' | 'tl' | 'assessments' | null>(null);
   const docxInputRef = useRef<HTMLInputElement | null>(null);
   const pendingFocusRowIdRef = useRef<string | null>(null);
   const outcomesRef = useRef<HTMLDivElement | null>(null);
@@ -460,6 +462,41 @@ export const LessonPlanEditor: React.FC<LessonPlanEditorProps> = ({
       `Pasted ${pastedRows.length} session row(s) (${mode === 'replace' ? 'replaced' : 'appended'}) into Lesson Plan.`,
       'success',
     );
+  };
+
+  const applyBulkPasteBatches = (batches: StagedUnitApply[]) => {
+    if (batches.length === 0) return;
+    const stamp = Date.now().toString(36);
+    let working = [...data.rows];
+    let totalAdded = 0;
+
+    batches.forEach((batch, bIdx) => {
+      const normalized = batch.rows.map((r, rIdx) => ({
+        ...r,
+        id: `lp-u-${stamp}-${bIdx}-${rIdx}`,
+      }));
+      totalAdded += normalized.length;
+
+      if (batch.mode === 'append') {
+        working = [...working, ...normalized];
+      } else if (batch.targetUnit === 'auto') {
+        const touchedUnits = new Set(normalized.map((r) => r.unit));
+        working = [...working.filter((r) => !touchedUnits.has(r.unit)), ...normalized];
+      } else {
+        working = [...working.filter((r) => r.unit !== batch.targetUnit), ...normalized];
+      }
+    });
+
+    const ordered: LessonPlanRow[] = [];
+    for (const u of UNITS) {
+      ordered.push(...working.filter((r) => r.unit === u));
+    }
+    onChange({ ...data, rows: ordered });
+
+    const labelList = batches
+      .map((b) => (b.targetUnit === 'auto' ? `Auto (${b.rows.length})` : `${b.targetUnit} (${b.rows.length})`))
+      .join(', ');
+    onToast(`Applied ${totalAdded} session row(s) across ${labelList}.`, 'success');
   };
 
   const handleCopyAllPlan = async () => {
@@ -845,11 +882,11 @@ export const LessonPlanEditor: React.FC<LessonPlanEditorProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setPasteModalUnit('auto')}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap"
+            onClick={() => setPasteModalUnit('UNIT-I')}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#1B365D] bg-white border border-[#1B365D]/40 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap"
           >
             <ClipboardPaste className="w-3.5 h-3.5" />
-            Paste Box
+            Bulk Entry (Unit-wise)
           </button>
         </div>
       </div>
@@ -880,7 +917,10 @@ export const LessonPlanEditor: React.FC<LessonPlanEditorProps> = ({
               <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
                 1. Course Outcomes (CO1 – CO5)
               </h3>
-              <span className="text-[11px] text-slate-600">Direct Word/Excel paste supported (Ctrl+V)</span>
+              <div className="flex items-center gap-2">
+                <span className="hidden sm:inline text-[11px] text-slate-600">Direct Word/Excel paste (Ctrl+V)</span>
+                <BulkEntryButton compact onClick={() => setSectionBulkModal('outcomes')} />
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs border-collapse">
@@ -932,7 +972,10 @@ export const LessonPlanEditor: React.FC<LessonPlanEditorProps> = ({
           <section className="overflow-hidden border-2 border-slate-900 rounded-sm">
             <div className="px-3.5 py-2 bg-slate-100 border-b border-slate-900 flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-xs font-bold text-slate-900">Mapping of COs with POs and PSOs</h3>
-              <span className="text-[11px] text-slate-600">1 – Slight · 2 – Moderate · 3 – Substantial</span>
+              <div className="flex items-center gap-2">
+                <span className="hidden sm:inline text-[11px] text-slate-600">1 – Slight · 2 – Moderate · 3 – Substantial</span>
+                <BulkEntryButton compact onClick={() => setSectionBulkModal('po_matrix')} />
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs border-collapse min-w-[780px]">
@@ -1030,14 +1073,24 @@ export const LessonPlanEditor: React.FC<LessonPlanEditorProps> = ({
                                     ({unitRows.length} session{unitRows.length === 1 ? '' : 's'})
                                   </span>
                                 </span>
-                                <button
-                                  type="button"
-                                  onClick={() => addRowToUnit(unit)}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-[#1B365D] bg-white border border-slate-400 rounded hover:bg-slate-50"
-                                >
-                                  <Plus className="w-3 h-3" />
-                                  Add Row
-                                </button>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setPasteModalUnit(unit)}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-white bg-[#1B365D] border border-[#1B365D] rounded hover:bg-[#122542]"
+                                  >
+                                    <ClipboardPaste className="w-3 h-3" />
+                                    Bulk Entry
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => addRowToUnit(unit)}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-[#1B365D] bg-white border border-slate-400 rounded hover:bg-slate-50"
+                                  >
+                                    <Plus className="w-3 h-3" />
+                                    Add Row
+                                  </button>
+                                </div>
                               </div>
                             </td>
                           </tr>
@@ -1187,33 +1240,36 @@ export const LessonPlanEditor: React.FC<LessonPlanEditorProps> = ({
         {/* SUBDIVISION 3: 3. Teaching Learning Methodology & 4. Assessment Items */}
         <div ref={tlRef} className="space-y-6 scroll-mt-20">
           <section className="bg-white border-2 border-slate-900 rounded-sm overflow-hidden">
-            <div className="px-3.5 py-2 bg-slate-100 border-b-2 border-slate-900 flex items-center justify-between">
+            <div className="px-3.5 py-2 bg-slate-100 border-b-2 border-slate-900 flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">3. Teaching Learning Methodology</h3>
-              <button
-                type="button"
-                onClick={() =>
-                  onChange({
-                    ...data,
-                    methodologies: [
-                      ...data.methodologies,
-                      {
-                        id: `tl-${Date.now().toString(36)}`,
-                        co: 'CO1',
-                        sessionOutcome: '',
-                        learningSpace: 'Lecture Hall',
-                        methodology: '',
-                        plannedMonthWeek: '',
-                        actualDate: '',
-                        periodDuration: '',
-                      },
-                    ],
-                  })
-                }
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-[#1B365D] bg-white border border-slate-400 rounded hover:bg-slate-50"
-              >
-                <Plus className="w-3 h-3" />
-                Add Row
-              </button>
+              <div className="flex items-center gap-1.5">
+                <BulkEntryButton compact onClick={() => setSectionBulkModal('tl')} />
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChange({
+                      ...data,
+                      methodologies: [
+                        ...data.methodologies,
+                        {
+                          id: `tl-${Date.now().toString(36)}`,
+                          co: 'CO1',
+                          sessionOutcome: '',
+                          learningSpace: 'Lecture Hall',
+                          methodology: '',
+                          plannedMonthWeek: '',
+                          actualDate: '',
+                          periodDuration: '',
+                        },
+                      ],
+                    })
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 text-[11px] font-medium text-[#1B365D] bg-white border border-slate-400 rounded hover:bg-slate-50"
+                >
+                  <Plus className="w-3 h-3" />
+                  Add Row
+                </button>
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs border-collapse min-w-[820px]">
@@ -1355,7 +1411,10 @@ export const LessonPlanEditor: React.FC<LessonPlanEditorProps> = ({
             <section className="bg-white border-2 border-slate-900 rounded-sm overflow-hidden">
               <div className="px-3.5 py-2 bg-slate-100 border-b-2 border-slate-900 flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">4. Assessment Items</h3>
-                <span className="text-[11px] text-slate-600">Mark Split up · CO Distribution (%) · Cognitive Process K Levels (%)</span>
+                <div className="flex items-center gap-2">
+                  <span className="hidden sm:inline text-[11px] text-slate-600">Mark Split up · CO Distribution (%) · K Levels (%)</span>
+                  <BulkEntryButton compact onClick={() => setSectionBulkModal('assessments')} />
+                </div>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-[11px] border-collapse min-w-[960px]">
@@ -1439,8 +1498,130 @@ export const LessonPlanEditor: React.FC<LessonPlanEditorProps> = ({
       {pasteModalUnit !== null && (
         <LessonPlanBulkPasteModal
           initialUnit={pasteModalUnit}
+          existingRows={data.rows}
           onClose={() => setPasteModalUnit(null)}
-          onApply={applyBulkPasteRows}
+          onApplyBatch={applyBulkPasteBatches}
+        />
+      )}
+
+      {sectionBulkModal === 'outcomes' && (
+        <SectionBulkEntryModal
+          title="1. Course Outcomes (CO1 – CO5)"
+          columns={['CO', 'Statement', 'BT Level']}
+          hint="Paste CO1–CO5 rows from Word or Excel. Leading CO1..CO5 labels are optional — plain 5-line lists also work."
+          formatPreviewRows={(grid) =>
+            grid.map((cols, idx) => {
+              const hasCo = /^co\s*\d+$/i.test((cols[0] || '').trim());
+              const code = hasCo ? cols[0].trim().toUpperCase().replace(/\s+/g, '') : `CO${idx + 1}`;
+              const statement = hasCo ? cols[1] || '' : cols[0] || '';
+              const bt = hasCo ? cols[2] || '' : cols[1] || '';
+              return [code, statement, bt];
+            })
+          }
+          onClose={() => setSectionBulkModal(null)}
+          onApply={(grid) => {
+            const next = data.outcomes.map((o) => ({ ...o }));
+            grid.forEach((cols, idx) => {
+              const hasCo = /^co\s*\d+$/i.test((cols[0] || '').trim());
+              const targetCode = hasCo ? cols[0].trim().toUpperCase().replace(/\s+/g, '') : `CO${idx + 1}`;
+              const tIdx = next.findIndex((o) => o.code === targetCode);
+              const rowIdx = tIdx >= 0 ? tIdx : idx;
+              if (rowIdx >= next.length) return;
+              const stmt = hasCo ? cols[1] : cols[0];
+              const bt = hasCo ? cols[2] : cols[1];
+              if (stmt !== undefined) next[rowIdx].statement = stripListBullet(stmt);
+              if (bt !== undefined && bt.trim()) next[rowIdx].btLevel = bt.trim();
+            });
+            onChange({ ...data, outcomes: next });
+            onToast('Updated Course Outcomes from bulk entry.', 'success');
+          }}
+        />
+      )}
+
+      {sectionBulkModal === 'po_matrix' && (
+        <SectionBulkEntryModal
+          title="CO–PO / PSO Mapping Matrix"
+          columns={['CO', ...PO_PSO_HEADERS]}
+          hint="Paste a 5×14 grid (values 1, 2, 3 or blank). Leading CO1–CO5 column is automatically skipped if included."
+          formatPreviewRows={(grid) =>
+            grid.map((cols, idx) => {
+              const hasCo = /^co\s*\d+$/i.test((cols[0] || '').trim());
+              const vals = hasCo ? cols.slice(1) : cols;
+              return [`CO${idx + 1}`, ...PO_PSO_HEADERS.map((_, i) => vals[i] || '')];
+            })
+          }
+          onClose={() => setSectionBulkModal(null)}
+          onApply={(grid) => {
+            const next = data.outcomes.map((o) => ({ ...o, poMap: { ...(o.poMap || {}) } }));
+            grid.forEach((cols, idx) => {
+              if (idx >= next.length) return;
+              const hasCo = /^co\s*\d+$/i.test((cols[0] || '').trim());
+              const vals = hasCo ? cols.slice(1) : cols;
+              PO_PSO_HEADERS.forEach((h, hIdx) => {
+                const v = (vals[hIdx] || '').trim();
+                next[idx].poMap[h] = ['1', '2', '3'].includes(v) ? v : '';
+              });
+            });
+            onChange({ ...data, outcomes: next });
+            onToast('Updated CO–PO/PSO mapping matrix from bulk entry.', 'success');
+          }}
+        />
+      )}
+
+      {sectionBulkModal === 'tl' && (
+        <SectionBulkEntryModal
+          title="3. Teaching Learning Methodology"
+          columns={['CO', 'Session Outcome', 'Learning Space', 'TL Methodology', 'Month & Week', 'Act. Date', 'Duration']}
+          hint="Paste rows from Word/Excel. A leading S.No. column is automatically skipped if present."
+          allowAppend
+          formatPreviewRows={(grid) =>
+            grid.map((cols) => (/^\d{1,3}\.?$/.test((cols[0] || '').trim()) && cols.length >= 3 ? cols.slice(1) : cols))
+          }
+          onClose={() => setSectionBulkModal(null)}
+          onApply={(grid, mode) => {
+            const stamp = Date.now().toString(36);
+            const built = grid
+              .map((raw, idx) => {
+                const cols = /^\d{1,3}\.?$/.test((raw[0] || '').trim()) && raw.length >= 3 ? raw.slice(1) : raw;
+                return {
+                  id: `tl-b-${stamp}-${idx}`,
+                  co: (cols[0] || '').trim() || `CO${(idx % 5) + 1}`,
+                  sessionOutcome: (cols[1] || '').trim(),
+                  learningSpace: (cols[2] || '').trim() || 'Lecture Hall',
+                  methodology: (cols[3] || '').trim(),
+                  plannedMonthWeek: (cols[4] || '').trim(),
+                  actualDate: (cols[5] || '').trim(),
+                  periodDuration: (cols[6] || '').trim(),
+                };
+              })
+              .filter((r) => r.sessionOutcome || r.methodology || r.plannedMonthWeek);
+            if (built.length === 0) return;
+            onChange({
+              ...data,
+              methodologies: mode === 'append' ? [...data.methodologies, ...built] : built,
+            });
+            onToast(`Applied ${built.length} Teaching Learning Methodology row(s).`, 'success');
+          }}
+        />
+      )}
+
+      {sectionBulkModal === 'assessments' && (
+        <SectionBulkEntryModal
+          title="4. Assessment Items"
+          columns={['Test', 'Pt A', 'Pt B', 'Pt C', 'Total', 'CO1', 'CO2', 'CO3', 'CO4', 'CO5', 'K1', 'K2', 'K3', 'K4', 'K5', 'K6', 'Proposed Date']}
+          hint="Paste Assessment rows (CIAT-1, CIAT-2, Assignment, ESE) from Word or Excel."
+          onClose={() => setSectionBulkModal(null)}
+          onApply={(grid) => {
+            const next = data.assessments.map((a) => ({ ...a }));
+            grid.forEach((cols, rIdx) => {
+              if (rIdx >= next.length) return;
+              ASSESSMENT_FIELDS.forEach((field, fIdx) => {
+                if (cols[fIdx] !== undefined) next[rIdx][field] = cols[fIdx].trim();
+              });
+            });
+            onChange({ ...data, assessments: next });
+            onToast('Updated Assessment Items from bulk entry.', 'success');
+          }}
         />
       )}
     </div>
