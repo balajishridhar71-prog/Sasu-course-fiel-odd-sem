@@ -133,6 +133,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { DocumentUploadPanel } from './components/DocumentUploadPanel';
 import { GoogleDocsPanel } from './components/GoogleDocsPanel';
 import { GuestLoginPanel } from './components/GuestLoginPanel';
+import { type ManualCourseDraft, ManualCourseModal } from './components/ManualCourseModal';
 import { ParameterCheckModal } from './components/ParameterCheckModal';
 import { TimetableView } from './components/TimetableView';
 import { LessonPlanEditor } from './components/LessonPlanEditor';
@@ -265,10 +266,12 @@ function CourseFileApp() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [guestSession, setGuestSession] = useState<GuestSession | null>(null);
+  const [quickEntryMode, setQuickEntryMode] = useState(false);
   const [isEmailVerified, setIsEmailVerified] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
-  const isGuest = Boolean(!user && guestSession);
-  const activeUid = user?.uid || guestSession?.user.uid || '';
+  const localUid = !user ? (guestSession?.user.uid || (quickEntryMode ? 'local_quick_entry' : '')) : '';
+  const isGuest = Boolean(localUid);
+  const activeUid = user?.uid || localUid;
 
   const [profile, setProfile] = useState<FacultyProfile | null>(null);
   const [timetable, setTimetable] = useState<FacultyTimetable | null>(null);
@@ -310,7 +313,6 @@ function CourseFileApp() {
   const [exportingWord, setExportingWord] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [newCourseModalOpen, setNewCourseModalOpen] = useState(false);
-  const [newCourseDraft, setNewCourseDraft] = useState({ code: '', title: '', abbrev: '', yearSem: 'III/V', credits: '3' });
   const [authMode, setAuthMode] = useState<'signin' | 'register'>('signin');
   const [showGuestAuth, setShowGuestAuth] = useState(false);
   const [showEmailAuth, setShowEmailAuth] = useState(false);
@@ -410,9 +412,9 @@ function CourseFileApp() {
     [activeUid, academicCalendar, defaultTemplateConfig, defaultSignatures],
   );
 
-  // Load workspace after login (Firebase cloud OR isolated Guest local workspace)
+  // Load workspace after login (Firebase cloud OR isolated local workspace)
   useEffect(() => {
-    if (!authReady || (!user && !guestSession)) {
+    if (!authReady || (!user && !isGuest)) {
       setProfile(null);
       setTimetable(null);
       setCourses([]);
@@ -424,28 +426,30 @@ function CourseFileApp() {
 
     (async () => {
       try {
-        if (isGuest && guestSession) {
-          const gUid = guestSession.user.uid;
-          let prof = getGuestProfile(gUid);
+        if (isGuest && localUid) {
+          let prof = getGuestProfile(localUid);
           if (!prof) {
-            prof = saveGuestProfile(gUid, {
-              ownerId: gUid,
-              displayName: guestSession.user.displayName || 'Guest Faculty',
-              email: `${guestSession.user.username}@guest.local`,
+            prof = saveGuestProfile(localUid, {
+              ownerId: localUid,
+              displayName: guestSession?.user.displayName || 'Faculty Member',
+              email: guestSession ? `${guestSession.user.username}@guest.local` : 'local@workspace',
               designation: 'Assistant Professor',
               department: 'Civil Engineering',
               defaultAcademicYear: '2026-2027 (ODD)',
               hodTitle: 'HoD/Civil',
             });
           }
-          const savedTt = getGuestTimetable(gUid);
-          const crs = listGuestCourses(gUid);
+          const savedTt = getGuestTimetable(localUid);
+          const crs = listGuestCourses(localUid);
           if (cancelled) return;
           setProfile(prof);
           setTimetable(savedTt || makeBlankTimetable(prof));
           setCourses(crs);
           if (crs.length > 0 && !selectedCourseId) {
             setSelectedCourseId(crs[0].id);
+          } else if (crs.length === 0 && quickEntryMode) {
+            // Prompt immediate manual course entry without requiring a timetable
+            setNewCourseModalOpen(true);
           }
           return;
         }
@@ -486,11 +490,11 @@ function CourseFileApp() {
     return () => {
       cancelled = true;
     };
-  }, [authReady, user, guestSession, isGuest]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [authReady, user, guestSession, quickEntryMode, isGuest, localUid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Load active course students & documents
   useEffect(() => {
-    if ((!user && !guestSession) || !selectedCourseId) {
+    if ((!user && !isGuest) || !selectedCourseId) {
       setStudents([]);
       setDocsMap({});
       setPersistedDocKeys(new Set());
@@ -502,9 +506,9 @@ function CourseFileApp() {
     setLoadingCourseData(true);
     (async () => {
       try {
-        if (isGuest && guestSession) {
-          const stu = listGuestStudents(guestSession.user.uid, selectedCourseId);
-          const docs = listGuestCourseDocuments(guestSession.user.uid, selectedCourseId);
+        if (isGuest && localUid) {
+          const stu = listGuestStudents(localUid, selectedCourseId);
+          const docs = listGuestCourseDocuments(localUid, selectedCourseId);
           if (cancelled) return;
           setStudents(stu);
           setDocsMap(docs);
@@ -530,7 +534,7 @@ function CourseFileApp() {
     return () => {
       cancelled = true;
     };
-  }, [user, guestSession, isGuest, selectedCourseId, toast]);
+  }, [user, isGuest, localUid, selectedCourseId, toast]);
 
   const activeCourse = useMemo(
     () => courses.find((c) => c.id === selectedCourseId) || null,
@@ -576,7 +580,7 @@ function CourseFileApp() {
   const parameterAudit = useMemo(
     () =>
       runFullParameterAudit({
-        email: user?.email || (guestSession ? `${guestSession.user.username}@guest.local` : ''),
+        email: user?.email || (guestSession ? `${guestSession.user.username}@guest.local` : quickEntryMode ? 'local@workspace' : ''),
         emailVerified: isGuest ? true : isEmailVerified,
         profile,
         timetable,
@@ -586,7 +590,7 @@ function CourseFileApp() {
         docsMap,
         signatures: effectiveSignatures,
       }),
-    [user?.email, guestSession, isGuest, isEmailVerified, profile, timetable, activeCourse, activeYearCalendar, students, docsMap, effectiveSignatures],
+    [user?.email, guestSession, quickEntryMode, isGuest, isEmailVerified, profile, timetable, activeCourse, activeYearCalendar, students, docsMap, effectiveSignatures],
   );
 
   const linesClass = effectiveTemplateConfig.boldLines ? '' : 'iqac-standard-lines';
@@ -778,9 +782,9 @@ function CourseFileApp() {
   const handleSaveTimetable = async (tt: FacultyTimetable) => {
     setSavingTimetable(true);
     try {
-      const saved = isGuest && guestSession ? saveGuestTimetable(guestSession.user.uid, tt) : await saveTimetable(tt);
+      const saved = isGuest && localUid ? saveGuestTimetable(localUid, tt) : await saveTimetable(tt);
       setTimetable(saved);
-      toast(isGuest ? 'Timetable saved in guest workspace.' : 'Individual Faculty Timetable saved to cloud.', 'success');
+      toast(isGuest ? 'Timetable saved locally in this browser.' : 'Individual Faculty Timetable saved to cloud.', 'success');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Failed to save timetable.', 'error');
     } finally {
@@ -791,11 +795,11 @@ function CourseFileApp() {
   const handleSyncCourses = async (tt: FacultyTimetable) => {
     setSyncingCourses(true);
     try {
-      const savedTt = isGuest && guestSession ? saveGuestTimetable(guestSession.user.uid, tt) : await saveTimetable(tt);
+      const savedTt = isGuest && localUid ? saveGuestTimetable(localUid, tt) : await saveTimetable(tt);
       setTimetable(savedTt);
       const res =
-        isGuest && guestSession
-          ? syncGuestCoursesFromTimetable(guestSession.user.uid, savedTt)
+        isGuest && localUid
+          ? syncGuestCoursesFromTimetable(localUid, savedTt)
           : await syncCoursesFromTimetable(savedTt, courses);
       setCourses(res.courses);
       if (res.courses.length > 0 && !selectedCourseId) {
@@ -812,50 +816,43 @@ function CourseFileApp() {
     }
   };
 
-  const handleCreateManualCourse = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!profile || !newCourseDraft.code.trim() || !newCourseDraft.title.trim()) return;
-    try {
-      const input = {
-        timetableId: timetable?.id || '',
-        code: newCourseDraft.code.trim(),
-        title: newCourseDraft.title.trim(),
-        abbrev: newCourseDraft.abbrev.trim() || newCourseDraft.code.trim(),
-        type: 'T',
-        yearSem: newCourseDraft.yearSem.trim(),
-        department: profile.department,
-        studentDepartment: profile.department,
-        academicYear: profile.defaultAcademicYear,
-        facultyName: profile.displayName,
-        designation: profile.designation,
-        lectureHall: '',
-        groupCode: '',
-        credits: newCourseDraft.credits.trim() || '3',
-        ltpc: `${newCourseDraft.credits.trim() || '3'}-0-0-${newCourseDraft.credits.trim() || '3'}`,
-        weeklyHours: 4,
-        semesterStart: '',
-        semesterEnd: '',
-        excludedDates: [],
-        tocMeta: createDefaultTocMeta(),
-      };
-      const created =
-        isGuest && guestSession ? createGuestCourseBinder(guestSession.user.uid, input) : await createCourseBinder(input);
-      setCourses((prev) => [...prev, created]);
-      setSelectedCourseId(created.id);
-      setActiveView('binder');
-      setActiveSection('toc');
-      setNewCourseModalOpen(false);
-      setNewCourseDraft({ code: '', title: '', abbrev: '', yearSem: 'III/V', credits: '3' });
-      toast(`Created course file binder for ${created.code}.`, 'success');
-    } catch (err) {
-      toast(err instanceof Error ? err.message : 'Unable to create course binder.', 'error');
-    }
+  const handleCreateManualCourse = async (draft: ManualCourseDraft) => {
+    const input = {
+      timetableId: timetable?.id || '',
+      code: draft.code.trim().toUpperCase(),
+      title: draft.title.trim(),
+      abbrev: draft.abbrev.trim() || draft.code.trim().toUpperCase(),
+      type: draft.type || 'T',
+      yearSem: draft.yearSem.trim(),
+      department: draft.department.trim() || profile?.department || 'Civil Engineering',
+      studentDepartment: draft.studentDepartment.trim() || draft.department.trim() || 'Civil Engineering',
+      academicYear: draft.academicYear.trim() || profile?.defaultAcademicYear || '2026-2027 (ODD)',
+      facultyName: draft.facultyName.trim() || profile?.displayName || 'Faculty Member',
+      designation: draft.designation.trim() || profile?.designation || 'Assistant Professor',
+      lectureHall: draft.lectureHall.trim(),
+      groupCode: draft.groupCode.trim(),
+      credits: draft.credits.trim() || '3',
+      ltpc: draft.ltpc.trim() || `${draft.credits.trim() || '3'}-0-0-${draft.credits.trim() || '3'}`,
+      weeklyHours: Math.max(1, Math.min(40, Math.round(Number(draft.weeklyHours) || 4))),
+      semesterStart: draft.semesterStart.trim(),
+      semesterEnd: draft.semesterEnd.trim(),
+      excludedDates: [],
+      tocMeta: createDefaultTocMeta(),
+    };
+    const created =
+      isGuest && localUid ? createGuestCourseBinder(localUid, input) : await createCourseBinder(input);
+    setCourses((prev) => [...prev, created]);
+    setSelectedCourseId(created.id);
+    setActiveView('binder');
+    setActiveSection('toc');
+    setNewCourseModalOpen(false);
+    toast(`Created course file binder for ${created.code} without a timetable.`, 'success');
   };
 
   const handleDeleteCourse = async (courseId: string) => {
     try {
-      if (isGuest && guestSession) {
-        deleteGuestCourseBinder(guestSession.user.uid, courseId);
+      if (isGuest && localUid) {
+        deleteGuestCourseBinder(localUid, courseId);
       } else {
         await deleteCourseBinder(courseId);
       }
@@ -876,8 +873,8 @@ function CourseFileApp() {
     const updated = { ...activeCourse, ...patch };
     setCourses((prev) => prev.map((c) => (c.id === activeCourse.id ? updated : c)));
     try {
-      if (isGuest && guestSession) {
-        updateGuestCourseDetails(guestSession.user.uid, activeCourse.id, patch);
+      if (isGuest && localUid) {
+        updateGuestCourseDetails(localUid, activeCourse.id, patch);
       } else {
         await updateCourseDetails(activeCourse.id, patch);
       }
@@ -890,8 +887,8 @@ function CourseFileApp() {
     if (!activeCourse) return;
     setCourses((prev) => prev.map((c) => (c.id === activeCourse.id ? { ...c, tocMeta } : c)));
     try {
-      if (isGuest && guestSession) {
-        updateGuestCourseTocMeta(guestSession.user.uid, activeCourse.id, tocMeta);
+      if (isGuest && localUid) {
+        updateGuestCourseTocMeta(localUid, activeCourse.id, tocMeta);
       } else {
         await updateCourseTocMeta(activeCourse.id, tocMeta);
       }
@@ -937,8 +934,8 @@ function CourseFileApp() {
     setSavingDoc(true);
     try {
       const payload = getDocPayload<Record<string, unknown>>(docType);
-      if (isGuest && guestSession) {
-        saveGuestCourseDocument(guestSession.user.uid, activeCourse.id, docType, payload);
+      if (isGuest && localUid) {
+        saveGuestCourseDocument(localUid, activeCourse.id, docType, payload);
       } else {
         const existsInDb = persistedDocKeys.has(docType);
         await saveCourseDocument(activeCourse.id, docType, payload, existsInDb);
@@ -949,7 +946,7 @@ function CourseFileApp() {
         next.delete(docType);
         return next;
       });
-      toast(isGuest ? 'Document saved in guest workspace.' : 'Document saved to cloud.', 'success');
+      toast(isGuest ? 'Document saved locally in this browser.' : 'Document saved to cloud.', 'success');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Failed to save document.', 'error');
     } finally {
@@ -1000,7 +997,7 @@ function CourseFileApp() {
 
   const handleSaveProfile = async (next: Omit<FacultyProfile, 'createdAt' | 'updatedAt'>) => {
     const saved =
-      isGuest && guestSession ? saveGuestProfile(guestSession.user.uid, next) : await saveFacultyProfile(next, false);
+      isGuest && localUid ? saveGuestProfile(localUid, next) : await saveFacultyProfile(next, false);
     setProfile(saved);
     toast('Faculty defaults updated.', 'success');
   };
@@ -1031,12 +1028,12 @@ function CourseFileApp() {
     extracted: Record<string, unknown>,
     fileName: string,
   ) => {
-    if (!activeCourse || (!user && !guestSession)) return;
+    if (!activeCourse || (!user && !isGuest)) return;
     const str = (v: unknown, fallback = '') => (typeof v === 'string' && v.trim() ? v.trim() : fallback);
     const persistSyncedDoc = async (docType: DocType, payload: Record<string, unknown>) => {
       setDocsMap((prev) => ({ ...prev, [docType]: payload }));
-      if (isGuest && guestSession) {
-        saveGuestCourseDocument(guestSession.user.uid, activeCourse.id, docType, payload);
+      if (isGuest && localUid) {
+        saveGuestCourseDocument(localUid, activeCourse.id, docType, payload);
       } else {
         const existsInDb = persistedDocKeys.has(docType);
         await saveCourseDocument(activeCourse.id, docType, payload, existsInDb);
@@ -1087,7 +1084,7 @@ function CourseFileApp() {
           courses: ttCourses.length > 0 ? ttCourses : timetable?.courses || [],
         };
         const savedTt =
-          isGuest && guestSession ? saveGuestTimetable(guestSession.user.uid, ttInput) : await saveTimetable(ttInput);
+          isGuest && localUid ? saveGuestTimetable(localUid, ttInput) : await saveTimetable(ttInput);
         setTimetable(savedTt);
         toast(`Synced ${savedTt.slots.length} slot(s) and ${savedTt.courses.length} course(s) from ${fileName}.`, 'success');
         return;
@@ -1114,8 +1111,8 @@ function CourseFileApp() {
           return;
         }
         const created =
-          isGuest && guestSession
-            ? bulkAddGuestStudents(guestSession.user.uid, activeCourse.id, toAdd, students.length)
+          isGuest && localUid
+            ? bulkAddGuestStudents(localUid, activeCourse.id, toAdd, students.length)
             : await bulkAddStudents(activeCourse.id, toAdd, students.length);
         setStudents((prev) => [...prev, ...created]);
         toast(`Synced ${created.length} student(s) into Nominal Roll from ${fileName}.`, 'success');
@@ -1372,8 +1369,8 @@ function CourseFileApp() {
                 isSlowLearner: typeof rs.isSlowLearner === 'boolean' ? rs.isSlowLearner : match.isSlowLearner,
                 remarks: str(rs.remarks, match.remarks),
               };
-              if (isGuest && guestSession) {
-                updateGuestStudentAssessment(guestSession.user.uid, activeCourse.id, match.id, patch);
+              if (isGuest && localUid) {
+                updateGuestStudentAssessment(localUid, activeCourse.id, match.id, patch);
               } else {
                 await updateStudentAssessment(activeCourse.id, match.id, patch);
               }
@@ -1389,8 +1386,8 @@ function CourseFileApp() {
           }
           if (toAdd.length > 0) {
             const created =
-              isGuest && guestSession
-                ? bulkAddGuestStudents(guestSession.user.uid, activeCourse.id, toAdd, nextStudents.length)
+              isGuest && localUid
+                ? bulkAddGuestStudents(localUid, activeCourse.id, toAdd, nextStudents.length)
                 : await bulkAddStudents(activeCourse.id, toAdd, nextStudents.length);
             nextStudents.push(...created);
             addedCount = created.length;
@@ -1543,9 +1540,9 @@ function CourseFileApp() {
     }
     const nextDoc: LessonPlanPayload = { ...current, rows: ordered };
     setDocPayload('lesson_plan', nextDoc as unknown as Record<string, unknown>);
-    if (isGuest && guestSession) {
+    if (isGuest && localUid) {
       saveGuestCourseDocument(
-        guestSession.user.uid,
+        localUid,
         activeCourse.id,
         'lesson_plan',
         nextDoc as unknown as Record<string, unknown>,
@@ -1824,8 +1821,8 @@ function CourseFileApp() {
     );
   }
 
-  // Signed-out Sign-In View (Google 1-Click + Guest Username/Password + Email/Password Credentials)
-  if (!user && !guestSession) {
+  // Signed-out Sign-In View (Google 1-Click + Direct Entry No Login + Guest Login + Email/Password)
+  if (!user && !isGuest) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
         <div className="w-full max-w-md bg-white border border-slate-200 rounded-lg p-7 shadow-sm">
@@ -1841,10 +1838,10 @@ function CourseFileApp() {
             IQAC Course File Manager
           </h1>
           <p className="text-xs text-slate-600 text-center mt-1.5 leading-relaxed">
-            Sign in with your Google account for cloud save &amp; Google Docs sync, or enter using Guest credentials.
+            Sign in with Google for cloud save &amp; Docs sync, or jump straight into local manual entry with no credentials.
           </p>
 
-          <div className="mt-5">
+          <div className="mt-5 space-y-2.5">
             <button
               type="button"
               disabled={signingIn}
@@ -1854,15 +1851,29 @@ function CourseFileApp() {
               {signingIn && <Loader2 className="w-4 h-4 animate-spin" />}
               Continue with Google
             </button>
-            <p className="text-[11px] text-emerald-700 text-center mt-2">
-              Ready to use now · Instant cloud save &amp; Google Docs sync
+            <button
+              type="button"
+              onClick={() => {
+                setQuickEntryMode(true);
+                setShowGuestAuth(false);
+                setShowEmailAuth(false);
+                setAuthError('');
+                setAuthNotice('');
+                toast('Entered direct local mode — create a course manually or upload a timetable.', 'info');
+              }}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-[#1B365D] bg-white border border-[#1B365D] rounded-md hover:bg-slate-50 transition-colors"
+            >
+              Enter Directly (No Credentials)
+            </button>
+            <p className="text-[11px] text-slate-500 text-center">
+              Direct mode saves in this browser · No password or timetable required
             </p>
             {!isEmbeddedFrame() && (
               <button
                 type="button"
                 disabled={signingIn}
                 onClick={() => void handleRedirectSignIn()}
-                className="w-full mt-2 text-center text-[11px] font-medium text-[#1B365D] hover:underline disabled:opacity-50"
+                className="w-full text-center text-[11px] font-medium text-[#1B365D] hover:underline disabled:opacity-50"
               >
                 Popup blocked? Sign in using full-page redirect
               </button>
@@ -2159,8 +2170,18 @@ function CourseFileApp() {
             </div>
             <div className="space-y-0.5">
               {courses.length === 0 ? (
-                <div className="px-2.5 py-2 text-[11px] text-slate-400 leading-snug">
-                  Upload your timetable and sync courses to populate binders.
+                <div className="px-2.5 py-2 space-y-2">
+                  <p className="text-[11px] text-slate-400 leading-snug">
+                    Enter course details manually without a timetable, or sync from your timetable.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setNewCourseModalOpen(true)}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium text-[#1B365D] bg-slate-50 border border-slate-300 rounded hover:bg-slate-100 transition-colors"
+                  >
+                    <Plus className="w-3 h-3" />
+                    Add Course Manually
+                  </button>
                 </div>
               ) : (
                 courses.map((c) => {
@@ -2279,10 +2300,14 @@ function CourseFileApp() {
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="text-xs font-semibold text-slate-900 truncate">
-                {profile?.displayName || user?.displayName || guestSession?.user.displayName || 'Guest Faculty'}
+                {profile?.displayName || user?.displayName || guestSession?.user.displayName || 'Faculty Member'}
               </div>
               <div className="text-[10px] text-slate-500 truncate">
-                {isGuest ? `Guest (${guestSession?.user.username}) · Local` : profile?.department || 'Civil Engineering'}
+                {isGuest
+                  ? guestSession
+                    ? `Guest (${guestSession.user.username}) · Local`
+                    : 'Direct Entry · Local'
+                  : profile?.department || 'Civil Engineering'}
               </div>
             </div>
             <div className="flex items-center gap-1 shrink-0">
@@ -2300,6 +2325,7 @@ function CourseFileApp() {
                   clearDocsAccessToken();
                   clearGuestToken();
                   setGuestSession(null);
+                  setQuickEntryMode(false);
                   setSelectedCourseId('');
                   if (user) {
                     void signOut(auth);
@@ -2455,19 +2481,29 @@ function CourseFileApp() {
           {isGuest && (
             <div className="bg-slate-100 border-b border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700 no-print">
               <span>
-                <strong>Guest Workspace</strong> — Changes are saved locally in this browser. Sign in with Google for cloud backup &amp; Google Docs sync.
+                <strong>{guestSession ? 'Guest Workspace' : 'Direct Local Entry Mode'}</strong> — Saved in this browser with no Google login required.
               </span>
-              <button
-                type="button"
-                onClick={() => {
-                  clearGuestToken();
-                  setGuestSession(null);
-                  setSelectedCourseId('');
-                }}
-                className="px-2.5 py-1 text-[11px] font-medium text-[#1B365D] bg-white border border-slate-300 rounded hover:bg-slate-50"
-              >
-                Exit Guest Mode
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setNewCourseModalOpen(true)}
+                  className="px-2.5 py-1 text-[11px] font-medium text-white bg-[#1B365D] rounded hover:bg-[#122542]"
+                >
+                  + New Course (No Timetable)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearGuestToken();
+                    setGuestSession(null);
+                    setQuickEntryMode(false);
+                    setSelectedCourseId('');
+                  }}
+                  className="px-2.5 py-1 text-[11px] font-medium text-[#1B365D] bg-white border border-slate-300 rounded hover:bg-slate-50"
+                >
+                  Exit Local Mode
+                </button>
+              </div>
             </div>
           )}
           {!isGuest && !isEmailVerified && user && (
@@ -2509,6 +2545,7 @@ function CourseFileApp() {
               onSave={handleSaveTimetable}
               onSyncCourses={handleSyncCourses}
               onOpenCourseByCode={handleOpenCourseByCode}
+              onOpenManualCourse={() => setNewCourseModalOpen(true)}
               saving={savingTimetable}
               syncing={syncingCourses}
               onToast={toast}
@@ -2653,31 +2690,31 @@ function CourseFileApp() {
                   students={students}
                   onAdd={async (stu) => {
                     const created =
-                      isGuest && guestSession
-                        ? addGuestStudent(guestSession.user.uid, activeCourse.id, { ...stu, orderIndex: students.length })
+                      isGuest && localUid
+                        ? addGuestStudent(localUid, activeCourse.id, { ...stu, orderIndex: students.length })
                         : await addStudent(activeCourse.id, { ...stu, orderIndex: students.length });
                     setStudents((prev) => [...prev, created]);
                     toast('Student added.', 'success');
                   }}
                   onBulkAdd={async (rows) => {
                     const created =
-                      isGuest && guestSession
-                        ? bulkAddGuestStudents(guestSession.user.uid, activeCourse.id, rows, students.length)
+                      isGuest && localUid
+                        ? bulkAddGuestStudents(localUid, activeCourse.id, rows, students.length)
                         : await bulkAddStudents(activeCourse.id, rows, students.length);
                     setStudents((prev) => [...prev, ...created]);
                     toast(`Imported ${created.length} student(s).`, 'success');
                   }}
                   onUpdateProfile={async (stu) => {
-                    if (isGuest && guestSession) {
-                      updateGuestStudentProfile(guestSession.user.uid, activeCourse.id, stu.id, stu);
+                    if (isGuest && localUid) {
+                      updateGuestStudentProfile(localUid, activeCourse.id, stu.id, stu);
                     } else {
                       await updateStudentProfile(activeCourse.id, stu.id, stu);
                     }
                     setStudents((prev) => prev.map((s) => (s.id === stu.id ? stu : s)));
                   }}
                   onDelete={async (id) => {
-                    if (isGuest && guestSession) {
-                      deleteGuestStudent(guestSession.user.uid, activeCourse.id, id);
+                    if (isGuest && localUid) {
+                      deleteGuestStudent(localUid, activeCourse.id, id);
                     } else {
                       await deleteStudent(activeCourse.id, id);
                     }
@@ -2743,8 +2780,8 @@ function CourseFileApp() {
                   students={students}
                   onChange={(next) => setDocPayload('retest_slow_learners', next as unknown as Record<string, unknown>)}
                   onUpdateAssessment={async (stu) => {
-                    if (isGuest && guestSession) {
-                      updateGuestStudentAssessment(guestSession.user.uid, activeCourse.id, stu.id, stu);
+                    if (isGuest && localUid) {
+                      updateGuestStudentAssessment(localUid, activeCourse.id, stu.id, stu);
                     } else {
                       await updateStudentAssessment(activeCourse.id, stu.id, stu);
                     }
@@ -2767,8 +2804,8 @@ function CourseFileApp() {
                   selectedStudentId={selectedEvalStudentId}
                   onSelectStudentId={setSelectedEvalStudentId}
                   onUpdateAssessment={async (stu) => {
-                    if (isGuest && guestSession) {
-                      updateGuestStudentAssessment(guestSession.user.uid, activeCourse.id, stu.id, stu);
+                    if (isGuest && localUid) {
+                      updateGuestStudentAssessment(localUid, activeCourse.id, stu.id, stu);
                     } else {
                       await updateStudentAssessment(activeCourse.id, stu.id, stu);
                     }
@@ -2846,7 +2883,7 @@ function CourseFileApp() {
                 />
               ) : (
                 <div className="bg-slate-50 border border-slate-200 rounded-lg px-4 py-3 text-xs text-slate-600 no-print">
-                  Google Docs live sync is available when signed in with Google. Word (.docx), PDF export, print, and bulk entry work directly in Guest mode.
+                  Google Docs live sync is available when signed in with Google. Word (.docx), PDF export, print, and bulk entry work directly in local mode.
                 </div>
               )}
 
@@ -2931,93 +2968,12 @@ function CourseFileApp() {
       )}
 
       {newCourseModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4 no-print">
-          <form onSubmit={handleCreateManualCourse} className="bg-white border border-slate-200 rounded-lg w-full max-w-md shadow-lg">
-            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-900">Create Course File Binder</h3>
-              <button
-                type="button"
-                onClick={() => setNewCourseModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-700"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-5 space-y-3.5">
-              <div className="grid grid-cols-2 gap-3">
-                <label className="block">
-                  <span className="block text-xs font-medium text-slate-600 mb-1">Course Code</span>
-                  <input
-                    type="text"
-                    required
-                    placeholder="CE3501"
-                    value={newCourseDraft.code}
-                    onChange={(e) => setNewCourseDraft({ ...newCourseDraft, code: e.target.value })}
-                    className="w-full px-3 py-1.5 text-sm font-mono border border-slate-300 rounded-md"
-                  />
-                </label>
-                <label className="block">
-                  <span className="block text-xs font-medium text-slate-600 mb-1">Abbreviation</span>
-                  <input
-                    type="text"
-                    placeholder="DRCS"
-                    value={newCourseDraft.abbrev}
-                    onChange={(e) => setNewCourseDraft({ ...newCourseDraft, abbrev: e.target.value })}
-                    className="w-full px-3 py-1.5 text-sm font-mono border border-slate-300 rounded-md"
-                  />
-                </label>
-              </div>
-              <label className="block">
-                <span className="block text-xs font-medium text-slate-600 mb-1">Course Title</span>
-                <input
-                  type="text"
-                  required
-                  placeholder="Design of Reinforced Concrete Structural Elements"
-                  value={newCourseDraft.title}
-                  onChange={(e) => setNewCourseDraft({ ...newCourseDraft, title: e.target.value })}
-                  className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-md"
-                />
-              </label>
-              <div className="grid grid-cols-2 gap-3">
-                <label className="block">
-                  <span className="block text-xs font-medium text-slate-600 mb-1">Year / Sem</span>
-                  <input
-                    type="text"
-                    placeholder="III/V"
-                    value={newCourseDraft.yearSem}
-                    onChange={(e) => setNewCourseDraft({ ...newCourseDraft, yearSem: e.target.value })}
-                    className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-md"
-                  />
-                </label>
-                <label className="block">
-                  <span className="block text-xs font-medium text-slate-600 mb-1">Credits</span>
-                  <input
-                    type="text"
-                    placeholder="3"
-                    value={newCourseDraft.credits}
-                    onChange={(e) => setNewCourseDraft({ ...newCourseDraft, credits: e.target.value })}
-                    className="w-full px-3 py-1.5 text-sm font-mono border border-slate-300 rounded-md"
-                  />
-                </label>
-              </div>
-            </div>
-            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setNewCourseModalOpen(false)}
-                className="px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-1.5 text-xs font-medium text-white bg-[#1B365D] rounded-md hover:bg-[#122542]"
-              >
-                Create Binder
-              </button>
-            </div>
-          </form>
-        </div>
+        <ManualCourseModal
+          profile={profile}
+          academicCalendar={academicCalendar}
+          onClose={() => setNewCourseModalOpen(false)}
+          onCreate={handleCreateManualCourse}
+        />
       )}
 
       {/* Toasts */}

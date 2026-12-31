@@ -35,6 +35,7 @@ interface TimetableViewProps {
   onSave: (tt: FacultyTimetable) => Promise<void>;
   onSyncCourses: (tt: FacultyTimetable) => Promise<void>;
   onOpenCourseByCode?: (code: string, abbrev: string) => void;
+  onOpenManualCourse?: () => void;
   saving: boolean;
   syncing: boolean;
   onToast: (msg: string, tone?: 'success' | 'error' | 'info') => void;
@@ -46,6 +47,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
   onSave,
   onSyncCourses,
   onOpenCourseByCode,
+  onOpenManualCourse,
   saving,
   syncing,
   onToast,
@@ -303,6 +305,16 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onOpenManualCourse && (
+            <button
+              type="button"
+              onClick={onOpenManualCourse}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#1B365D] bg-slate-50 border border-[#1B365D]/30 rounded-md hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add Course (No Timetable)
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setPreviewMode(true)}
