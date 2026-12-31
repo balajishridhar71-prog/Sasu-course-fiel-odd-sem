@@ -91,6 +91,7 @@ import {
   clearDocsAccessToken,
   FIREBASE_PROJECT_ID,
   googleProvider,
+  mapAuthError,
   refreshAuthVerification,
   registerWithEmail,
   resendVerificationEmail,
@@ -570,7 +571,7 @@ function CourseFileApp() {
         setDocsAccessToken(cred.accessToken);
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Sign-in cancelled or failed.';
+      const msg = mapAuthError(err);
       setAuthError(msg);
       toast(msg, 'error');
     } finally {
@@ -1707,8 +1708,18 @@ function CourseFileApp() {
           </div>
 
           {!showEmailAuth && authError && (
-            <div className="mt-4 text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
-              {authError}
+            <div className="mt-4 text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2.5 space-y-2">
+              <p>{authError}</p>
+              {authError.includes('not authorized in Firebase Authentication') && (
+                <a
+                  href={`https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/settings`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-block px-2.5 py-1 text-[11px] font-medium text-[#1B365D] bg-white border border-slate-300 rounded hover:bg-slate-50"
+                >
+                  Open Authorized Domains in Firebase Console
+                </a>
+              )}
             </div>
           )}
 

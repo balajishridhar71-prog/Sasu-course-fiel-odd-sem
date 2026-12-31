@@ -66,9 +66,13 @@ export function clearDocsAccessToken(): void {
   cachedDocsAccessToken = null;
 }
 
-function mapAuthError(err: unknown): string {
+export function mapAuthError(err: unknown): string {
   const code = (err as { code?: string })?.code || '';
   switch (code) {
+    case 'auth/unauthorized-domain': {
+      const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+      return `The domain "${host}" is not authorized in Firebase Authentication yet. Add it under Authentication → Settings → Authorized domains in Firebase Console.`;
+    }
     case 'auth/invalid-email':
       return 'Please enter a valid email address.';
     case 'auth/invalid-credential':
