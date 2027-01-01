@@ -739,3 +739,240 @@ export function buildSubmissionSummary(
     avgA2: a2Count > 0 ? a2Sum / a2Count : 0,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Syllabus Suggestions, Assignment Check & Progress-Based Outreach Tasks
+// ---------------------------------------------------------------------------
+
+export interface SyllabusUnitAlignment {
+  unit: LessonPlanRow['unit'];
+  title: string;
+  syllabusHours: number;
+  syllabusTopics: string[];
+  lessonPlanCount: number;
+  deliveredCount: number;
+  evaluatedCount: number;
+  weakCount: number;
+  avgClarity: number;
+  studySuggestions: string[];
+  assignmentSuggestions: Array<{
+    type: 'Application / Design' | 'Numerical Problem' | 'Conceptual / Case';
+    topic: string;
+    prompt: string;
+    co: string;
+    bt: string;
+  }>;
+  status: 'Aligned' | 'Needs Revision' | 'Pending Tracking' | 'Missing Lesson Plan';
+}
+
+export function buildSyllabusAlignmentReport(
+  course: CourseBinder,
+  syllabus: SyllabusPayload,
+  lessonPlan: LessonPlanPayload,
+  analytics: CourseMonitorAnalytics,
+): SyllabusUnitAlignment[] {
+  const lpRows = lessonPlan.rows || [];
+  const pMap = new Map(analytics.periodInsights.map((p) => [p.row.id, p]));
+
+  return ALL_UNITS.map((unit, idx) => {
+    const sylUnit = syllabus.units?.find((u) => u.unit === unit);
+    const title = sylUnit?.title?.trim() || `${unit} Core Topics`;
+    const syllabusTopics = sylUnit?.content?.trim()
+      ? splitSyllabusTopics(sylUnit.content).slice(0, 8)
+      : sylUnit?.title?.trim()
+        ? [sylUnit.title.trim()]
+        : [];
+    const unitLp = lpRows.filter((r) => r.unit === unit);
+    const deliveredCount = unitLp.filter((r) => Boolean(r.actualDate?.trim())).length;
+    const evaluated = unitLp.map((r) => pMap.get(r.id)).filter((p): p is PeriodInsight => Boolean(p && p.trackedCount > 0));
+    const weakCount = evaluated.filter((p) => p.isWeakTopic).length;
+    const avgClarity =
+      evaluated.length > 0 ? evaluated.reduce((sum, p) => sum + p.avgClarity, 0) / evaluated.length : 0;
+
+    const status: SyllabusUnitAlignment['status'] =
+      unitLp.length === 0
+        ? 'Missing Lesson Plan'
+        : weakCount > 0
+          ? 'Needs Revision'
+          : evaluated.length === 0
+            ? 'Pending Tracking'
+            : 'Aligned';
+
+    const seedTopic = syllabusTopics[0] || unitLp[0]?.topic || title;
+    const secondTopic = syllabusTopics[1] || unitLp[1]?.topic || seedTopic;
+    const thirdTopic = syllabusTopics[2] || unitLp[2]?.topic || seedTopic;
+    const co = `CO${idx + 1}`;
+
+    const studySuggestions: string[] = [];
+    if (weakCount > 0) {
+      const weakNames = evaluated
+        .filter((p) => p.isWeakTopic)
+        .slice(0, 2)
+        .map((p) => p.row.topic || `P${p.index + 1}`)
+        .join(', ');
+      studySuggestions.push(`Re-teach and issue a 1-page formula/diagram recap on flagged weak topic(s): ${weakNames}.`);
+    }
+    if (syllabusTopics.length > 0) {
+      studySuggestions.push(`Check textbook coverage for "${seedTopic}" and give a 10-minute exit quiz.`);
+    }
+    if (syllabus.textBooks?.trim()) {
+      studySuggestions.push(`Assign guided reading from course textbook: ${syllabus.textBooks.split('\n')[0].trim().slice(0, 90)}.`);
+    } else {
+      studySuggestions.push(`Share annotated lecture notes / solved examples for ${unit} in Google Classroom.`);
+    }
+    if (unitLp.length === 0 && syllabusTopics.length > 0) {
+      studySuggestions.push(`Add ${unit} syllabus topics (${syllabusTopics.slice(0, 2).join(', ')}) into Lecture Plan (Sec. 5).`);
+    }
+
+    const assignmentSuggestions: SyllabusUnitAlignment['assignmentSuggestions'] = [
+      {
+        type: 'Application / Design',
+        topic: seedTopic,
+        prompt: `Using ${unit} syllabus principles (${seedTopic}), design or outline an engineering workflow for a practical ${course.department} problem, stating key assumptions and diagrams.`,
+        co,
+        bt: 'K3',
+      },
+      {
+        type: 'Numerical Problem',
+        topic: secondTopic,
+        prompt: `Solve a step-by-step numerical problem on "${secondTopic}" showing given data in SI units, governing formula, intermediate calculations, and final verification.`,
+        co,
+        bt: 'K3',
+      },
+      {
+        type: 'Conceptual / Case',
+        topic: thirdTopic,
+        prompt: `Prepare a short analytical comparison or real-world failure/optimization note explaining the significance of "${thirdTopic}" in ${course.code}.`,
+        co,
+        bt: idx >= 3 ? 'K4' : 'K2',
+      },
+    ];
+
+    return {
+      unit,
+      title,
+      syllabusHours: Number(sylUnit?.hours) || 9,
+      syllabusTopics,
+      lessonPlanCount: unitLp.length,
+      deliveredCount,
+      evaluatedCount: evaluated.length,
+      weakCount,
+      avgClarity,
+      studySuggestions,
+      assignmentSuggestions,
+      status,
+    };
+  });
+}
+
+export function buildProgressBasedTasks(
+  course: CourseBinder,
+  period: LessonPlanRow,
+  syllabus: SyllabusPayload,
+): Array<{
+  targetGroup: 'at-risk' | 'progressing' | 'mastered';
+  unit: LessonPlanRow['unit'];
+  lessonRowId: string;
+  topic: string;
+  title: string;
+  instructions: string;
+  source: 'lesson_plan' | 'syllabus';
+}> {
+  const topic = period.topic?.trim() || `${period.unit} Lecture Topic`;
+  const ilo = period.ilo?.trim();
+  const sylUnit = syllabus.units?.find((u) => u.unit === period.unit);
+  const tbLine = syllabus.textBooks?.split('\n')[0]?.trim() || '';
+  const dueRef = tbLine ? ` Reference: ${tbLine.slice(0, 80)}.` : '';
+
+  return [
+    {
+      targetGroup: 'at-risk',
+      unit: period.unit,
+      lessonRowId: period.id,
+      topic,
+      title: `Remedial Drill: ${topic}`,
+      instructions: `1) Write the 3 core definitions & governing formula for "${topic}" (${period.unit}).\n2) Redraw the key schematic/diagram neatly with labels.\n3) Solve 1 guided example step-by-step and submit for quick doubt check.${ilo ? `\nTarget outcome: ${ilo}` : ''}${dueRef}`,
+      source: 'lesson_plan',
+    },
+    {
+      targetGroup: 'progressing',
+      unit: period.unit,
+      lessonRowId: period.id,
+      topic,
+      title: `Practice Task: ${topic}`,
+      instructions: `1) Complete 2 standard numerical/application problems covering "${topic}".\n2) Highlight the assumptions and unit checks used.\n3) Upload a clean PDF/photo to Google Classroom before the next class.${sylUnit?.title ? `\nSyllabus Unit: ${sylUnit.title}` : ''}${dueRef}`,
+      source: 'lesson_plan',
+    },
+    {
+      targetGroup: 'mastered',
+      unit: period.unit,
+      lessonRowId: period.id,
+      topic,
+      title: `Enrichment Challenge: ${topic}`,
+      instructions: `1) Apply "${topic}" to a real-world ${course.department} case or mini design note.\n2) Summarize 1 optimization/edge case and share a 2-minute takeaway or help review a peer's solution during tutorial.`,
+      source: 'syllabus',
+    },
+  ];
+}
+
+export function formatTaskShareMessage(
+  course: CourseBinder,
+  task: {
+    title: string;
+    targetGroup: 'at-risk' | 'progressing' | 'mastered' | 'all';
+    unit: string;
+    topic: string;
+    instructions: string;
+    dueDate?: string;
+  },
+  classroomUrl?: string,
+): string {
+  const groupLabel =
+    task.targetGroup === 'at-risk'
+      ? 'Support / Remedial Group'
+      : task.targetGroup === 'progressing'
+        ? 'Progressing Practice Group'
+        : task.targetGroup === 'mastered'
+          ? 'Enrichment / Peer Mentor Group'
+          : 'All Students';
+  const lines = [
+    `${course.code} — ${course.title}`,
+    `Task: ${task.title}`,
+    `Unit / Topic: ${task.unit} · ${task.topic}`,
+    `Group: ${groupLabel}`,
+    task.dueDate ? `Due Date: ${task.dueDate}` : '',
+    '',
+    task.instructions,
+    classroomUrl ? `\nGoogle Classroom: ${classroomUrl}` : '',
+    '',
+    `— ${course.facultyName || 'Course Faculty'}, ${course.department || 'Sasurie College of Engineering'}`,
+  ];
+  return lines.filter((l, idx) => l !== '' || idx === 5 || idx === 8).join('\n').trim();
+}
+
+export function buildGmailComposeUrl(
+  subject: string,
+  body: string,
+  bccEmails: string[] = [],
+): string {
+  const cleanBcc = bccEmails.map((e) => e.trim()).filter((e) => e.includes('@')).join(',');
+  const params = new URLSearchParams({
+    view: 'cm',
+    fs: '1',
+    su: subject,
+    body,
+  });
+  if (cleanBcc) params.set('bcc', cleanBcc);
+  return `https://mail.google.com/mail/?${params.toString()}`;
+}
+
+export function buildWhatsAppShareUrl(message: string, phone?: string): string {
+  const digits = (phone || '').replace(/\D/g, '');
+  const encoded = encodeURIComponent(message);
+  if (digits.length >= 10) {
+    const normalized = digits.length === 10 ? `91${digits}` : digits;
+    return `https://wa.me/${normalized}?text=${encoded}`;
+  }
+  return `https://wa.me/?text=${encoded}`;
+}
+

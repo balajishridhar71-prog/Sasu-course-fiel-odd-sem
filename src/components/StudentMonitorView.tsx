@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  BookOpen,
   CheckCheck,
   FileDown,
   Grid3X3,
@@ -9,6 +10,7 @@ import {
   Printer,
   Save,
   Search,
+  Send,
   Trash2,
   UserCheck,
   X,
@@ -19,9 +21,11 @@ import {
   type AttendanceStatus,
   type CourseBinder,
   createDefaultStudentPeriodEntry,
+  createDefaultSyllabus,
   type DoubtLevel,
   type ExitTicketStatus,
   type LessonPlanPayload,
+  type LessonPlanRow,
   type MasteryStatus,
   type NotesAccuracy,
   type NumericalReadiness,
@@ -30,19 +34,23 @@ import {
   type StudentMonitorData,
   type StudentPeriodEntry,
   type StudentRecord,
+  type SyllabusPayload,
   type TutorialAbility,
   type UnderstandingScore,
 } from '../types/iqac';
 import {
   ALL_UNITS,
+  buildSyllabusAlignmentReport,
   computeMasteryFromEntry,
   computeMonitorAnalytics,
   type StudentInsight,
 } from '../lib/studentAnalytics';
+import { StudentTasksOutreachPanel } from './StudentTasksOutreachPanel';
 
 interface StudentMonitorViewProps {
   course: CourseBinder;
   students: StudentRecord[];
+  syllabus?: SyllabusPayload;
   lessonPlan: LessonPlanPayload;
   monitorData: StudentMonitorData;
   plannerData: AssessmentPlannerData;
@@ -50,9 +58,18 @@ interface StudentMonitorViewProps {
   onChange: (next: StudentMonitorData) => void;
   onSave: (next?: StudentMonitorData) => Promise<void>;
   onSyncAtRiskToRetest: (flaggedStudentIds: string[], weakTopicSummary: string) => Promise<void>;
-  onJumpToSection: (section: 'nominal_list' | 'lesson_plan' | 'retest_slow_learners' | 'remedial_measures') => void;
+  onJumpToSection: (
+    section:
+      | 'nominal_list'
+      | 'syllabus'
+      | 'lesson_plan'
+      | 'assignment_qp'
+      | 'retest_slow_learners'
+      | 'remedial_measures',
+  ) => void;
   onExportSummaryPdf: () => void;
   onExportSummaryWord: () => void;
+  onToast?: (msg: string, tone?: 'success' | 'error' | 'info') => void;
 }
 
 const ATT_OPTS: Array<{ v: AttendanceStatus; label: string; short: string }> = [
@@ -192,6 +209,7 @@ function ScorePicker({
 export const StudentMonitorView: React.FC<StudentMonitorViewProps> = ({
   course,
   students,
+  syllabus,
   lessonPlan,
   monitorData,
   plannerData,
@@ -202,9 +220,12 @@ export const StudentMonitorView: React.FC<StudentMonitorViewProps> = ({
   onJumpToSection,
   onExportSummaryPdf,
   onExportSummaryWord,
+  onToast,
 }) => {
   const periods = useMemo(() => lessonPlan.rows || [], [lessonPlan.rows]);
-  const [subTab, setSubTab] = useState<'grid' | 'heatmap'>('grid');
+  const syllabusData = useMemo(() => syllabus || createDefaultSyllabus(), [syllabus]);
+  const [subTab, setSubTab] = useState<'grid' | 'heatmap' | 'tasks'>('grid');
+  const [unitFilter, setUnitFilter] = useState<'ALL' | LessonPlanRow['unit']>('ALL');
   const [selectedPeriodId, setSelectedPeriodId] = useState<string>(periods[0]?.id || '');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'at-risk' | 'progressing' | 'mastered'>('all');
@@ -216,11 +237,36 @@ export const StudentMonitorView: React.FC<StudentMonitorViewProps> = ({
   const [newLogAction, setNewLogAction] = useState('');
   const [newLogOutcome, setNewLogOutcome] = useState('');
 
-  const activePeriod = periods.find((p) => p.id === selectedPeriodId) || periods[0] || null;
+  const filteredPeriods = useMemo(
+    () => (unitFilter === 'ALL' ? periods : periods.filter((p) => p.unit === unitFilter)),
+    [periods, unitFilter],
+  );
+
+  const activePeriod =
+    filteredPeriods.find((p) => p.id === selectedPeriodId) ||
+    filteredPeriods[0] ||
+    periods.find((p) => p.id === selectedPeriodId) ||
+    periods[0] ||
+    null;
 
   const analytics = useMemo(
     () => computeMonitorAnalytics(students, lessonPlan, monitorData),
     [students, lessonPlan, monitorData],
+  );
+
+  const syllabusAlignment = useMemo(
+    () => buildSyllabusAlignmentReport(course, syllabusData, lessonPlan, analytics),
+    [course, syllabusData, lessonPlan, analytics],
+  );
+
+  const matchingSyllabusUnit = useMemo(
+    () => (activePeriod ? syllabusData.units?.find((u) => u.unit === activePeriod.unit) : undefined),
+    [syllabusData, activePeriod],
+  );
+
+  const periodIndexMap = useMemo(
+    () => new Map(periods.map((p, idx) => [p.id, idx])),
+    [periods],
   );
 
   const periodInsightMap = useMemo(
@@ -452,6 +498,105 @@ export const StudentMonitorView: React.FC<StudentMonitorViewProps> = ({
         </div>
       </div>
 
+      {/* Unit-Wise Lesson Plan Progression Strip (Sec. 5 ↔ Sec. 4 Connectivity) */}
+      <div className="bg-white border border-slate-200 rounded-lg p-3.5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+            <BookOpen className="w-3.5 h-3.5 text-[#1B365D]" />
+            Lesson Plan Evaluation Progress by Unit (Sec. 5 ↔ Sec. 4)
+            {unitFilter !== 'ALL' && (
+              <button
+                type="button"
+                onClick={() => setUnitFilter('ALL')}
+                className="text-[11px] font-medium text-sky-700 hover:underline ml-1"
+              >
+                Show all units
+              </button>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-[11px]">
+            <button
+              type="button"
+              onClick={() => onJumpToSection('syllabus')}
+              className="font-medium text-[#1B365D] hover:underline"
+            >
+              Open Sec. 4 Syllabus
+            </button>
+            <button
+              type="button"
+              onClick={() => onJumpToSection('lesson_plan')}
+              className="font-medium text-[#1B365D] hover:underline"
+            >
+              Open Sec. 5 Lesson Plan
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+          {syllabusAlignment.map((u) => {
+            const isSelected = unitFilter === u.unit;
+            const evalPct = u.lessonPlanCount > 0 ? Math.round((u.evaluatedCount / u.lessonPlanCount) * 100) : 0;
+            const barColor =
+              u.weakCount > 0
+                ? 'bg-amber-500'
+                : u.evaluatedCount > 0
+                  ? 'bg-emerald-500'
+                  : 'bg-slate-300';
+            const statusText =
+              u.status === 'Needs Revision'
+                ? 'text-amber-800'
+                : u.status === 'Aligned'
+                  ? 'text-emerald-700'
+                  : u.status === 'Missing Lesson Plan'
+                    ? 'text-rose-700'
+                    : 'text-slate-500';
+            return (
+              <button
+                key={u.unit}
+                type="button"
+                onClick={() => {
+                  const nextFilter = isSelected ? 'ALL' : u.unit;
+                  setUnitFilter(nextFilter);
+                  if (nextFilter !== 'ALL') {
+                    const firstInUnit = periods.find((p) => p.unit === nextFilter);
+                    if (firstInUnit) setSelectedPeriodId(firstInUnit.id);
+                  }
+                }}
+                className={`text-left rounded-md border p-2.5 transition-colors ${
+                  isSelected
+                    ? 'border-[#1B365D] bg-sky-50/60 ring-1 ring-[#1B365D]/20'
+                    : 'border-slate-200 bg-slate-50/40 hover:bg-slate-50 hover:border-slate-300'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-semibold font-mono text-[#1B365D]">{u.unit}</span>
+                  <span className={`text-[10px] font-semibold ${statusText}`}>{u.status}</span>
+                </div>
+                <div className="text-[11px] text-slate-700 truncate mt-0.5" title={u.title}>
+                  {u.title}
+                </div>
+                <div className="mt-2 h-1.5 w-full bg-slate-200 rounded-full overflow-hidden">
+                  <div className={`h-full ${barColor} transition-all`} style={{ width: `${evalPct}%` }} />
+                </div>
+                <div className="mt-1.5 flex items-center justify-between text-[10px] text-slate-500 tabular-nums">
+                  <span>
+                    {u.evaluatedCount}/{u.lessonPlanCount} eval · {u.deliveredCount} taught
+                  </span>
+                  <span className="font-semibold text-slate-700">
+                    {u.avgClarity > 0 ? `${u.avgClarity.toFixed(1)}/5` : '—'}
+                  </span>
+                </div>
+                {u.weakCount > 0 && (
+                  <div className="text-[10px] font-medium text-amber-800 mt-0.5">
+                    {u.weakCount} weak topic{u.weakCount > 1 ? 's' : ''} flagged
+                  </div>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Empty States when Section 2 or Section 5 missing */}
       {(students.length === 0 || periods.length === 0) && (
         <div className="bg-white border border-slate-200 rounded-lg p-6 flex flex-wrap items-center justify-between gap-4">
@@ -488,11 +633,27 @@ export const StudentMonitorView: React.FC<StudentMonitorViewProps> = ({
         </div>
       )}
 
+      {/* Keep Syllabus check & Tasks panel accessible even before nominal list / lesson plan are populated */}
+      {(students.length === 0 || periods.length === 0) && (
+        <StudentTasksOutreachPanel
+          course={course}
+          students={students}
+          syllabus={syllabusData}
+          lessonPlan={lessonPlan}
+          activePeriod={activePeriod}
+          monitorData={monitorData}
+          analytics={analytics}
+          onChange={onChange}
+          onJumpToSection={onJumpToSection}
+          onToast={onToast}
+        />
+      )}
+
       {/* Segmented View Bar & Action Controls */}
       {students.length > 0 && periods.length > 0 && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-lg p-3">
-            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+            <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
               <button
                 type="button"
                 onClick={() => setSubTab('grid')}
@@ -512,6 +673,21 @@ export const StudentMonitorView: React.FC<StudentMonitorViewProps> = ({
               >
                 <Grid3X3 className="w-3.5 h-3.5" />
                 Two-Way Heatmap &amp; Alerts
+              </button>
+              <button
+                type="button"
+                onClick={() => setSubTab('tasks')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  subTab === 'tasks' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Send className="w-3.5 h-3.5" />
+                Tasks, Classroom &amp; Syllabus
+                {(monitorData.tasks?.length || 0) > 0 && (
+                  <span className="ml-0.5 text-[10px] font-mono tabular-nums text-sky-700">
+                    ({monitorData.tasks?.length})
+                  </span>
+                )}
               </button>
             </div>
 
@@ -555,18 +731,21 @@ export const StudentMonitorView: React.FC<StudentMonitorViewProps> = ({
               {/* Period Selector & Bulk Action Toolbar */}
               <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-                  <label className="text-xs font-medium text-slate-600 whitespace-nowrap">Lecture Period:</label>
+                  <label className="text-xs font-medium text-slate-600 whitespace-nowrap">
+                    Lecture Period{unitFilter !== 'ALL' ? ` (${unitFilter})` : ''}:
+                  </label>
                   <select
                     value={activePeriod.id}
                     onChange={(e) => setSelectedPeriodId(e.target.value)}
                     className="px-3 py-1.5 text-xs font-medium border border-slate-300 rounded-md bg-white text-slate-900 max-w-md"
                   >
-                    {periods.map((p, idx) => {
+                    {(filteredPeriods.length > 0 ? filteredPeriods : periods).map((p) => {
+                      const globalIdx = periodIndexMap.get(p.id) ?? 0;
                       const info = periodInsightMap.get(p.id);
                       const weakTag = info?.isWeakTopic ? ' [WEAK TOPIC]' : '';
                       return (
                         <option key={p.id} value={p.id}>
-                          P{idx + 1} · {p.unit} · {p.plannedDate || 'TBD'} — {p.topic || '(Untitled Topic)'}{weakTag}
+                          P{globalIdx + 1} · {p.unit} · {p.plannedDate || 'TBD'} — {p.topic || '(Untitled Topic)'}{weakTag}
                         </option>
                       );
                     })}
@@ -580,9 +759,14 @@ export const StudentMonitorView: React.FC<StudentMonitorViewProps> = ({
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-[11px] text-slate-500 tabular-nums hidden sm:inline">
-                    CO: {activePeriod.coMapped || '—'} · BT: {activePeriod.btLevel || '—'}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSubTab('tasks')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#1B365D] bg-white border border-slate-300 rounded-md hover:bg-sky-50 transition-colors whitespace-nowrap"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    Assign Task
+                  </button>
                   <button
                     type="button"
                     onClick={handleMarkAllUnderstood}
@@ -591,6 +775,57 @@ export const StudentMonitorView: React.FC<StudentMonitorViewProps> = ({
                     <CheckCheck className="w-3.5 h-3.5" />
                     Mark All Understood
                   </button>
+                </div>
+              </div>
+
+              {/* Active Lesson Plan & Syllabus Context Card */}
+              <div className="px-4 py-2.5 bg-white border-b border-slate-200 grid grid-cols-1 lg:grid-cols-3 gap-3 text-[11px]">
+                <div className="space-y-0.5 min-w-0">
+                  <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                    Lesson Plan Context (Sec. 5)
+                  </div>
+                  <div className="font-medium text-slate-900 truncate" title={activePeriod.topic}>
+                    {activePeriod.unit} · {activePeriod.topic || 'Untitled Lecture Topic'}
+                  </div>
+                  <div className="text-slate-600 tabular-nums">
+                    Planned: {activePeriod.plannedDate || 'TBD'} (P{activePeriod.plannedPeriod || '—'})
+                    <span className="mx-1.5" aria-hidden="true">·</span>
+                    Actual: {activePeriod.actualDate || 'Not delivered'}
+                    {activePeriod.actualPeriod ? ` (P${activePeriod.actualPeriod})` : ''}
+                  </div>
+                </div>
+                <div className="space-y-0.5 min-w-0">
+                  <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                    Outcome &amp; Bloom Mapping
+                  </div>
+                  <div className="text-slate-800">
+                    CO: <strong className="font-mono">{activePeriod.coMapped || '—'}</strong>
+                    <span className="mx-1.5" aria-hidden="true">·</span>
+                    BT: <strong className="font-mono">{activePeriod.btLevel || '—'}</strong>
+                  </div>
+                  <div className="text-slate-600 truncate" title={activePeriod.ilo}>
+                    ILO: {activePeriod.ilo || 'No ILO recorded in Lesson Plan'}
+                  </div>
+                </div>
+                <div className="space-y-0.5 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                      Matching Syllabus Unit (Sec. 4)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSubTab('tasks')}
+                      className="text-[10.5px] font-medium text-sky-700 hover:underline whitespace-nowrap"
+                    >
+                      Check suggestions
+                    </button>
+                  </div>
+                  <div className="font-medium text-slate-800 truncate" title={matchingSyllabusUnit?.title}>
+                    {matchingSyllabusUnit?.title || `${activePeriod.unit} (not yet entered in Syllabus)`}
+                  </div>
+                  <div className="text-slate-600 truncate" title={matchingSyllabusUnit?.content}>
+                    {matchingSyllabusUnit?.content || 'Add unit content in Section 4 to check topic coverage and assignment ideas.'}
+                  </div>
                 </div>
               </div>
 
@@ -1000,6 +1235,21 @@ export const StudentMonitorView: React.FC<StudentMonitorViewProps> = ({
                 </div>
               </div>
             </div>
+          )}
+
+          {subTab === 'tasks' && (
+            <StudentTasksOutreachPanel
+              course={course}
+              students={students}
+              syllabus={syllabusData}
+              lessonPlan={lessonPlan}
+              activePeriod={activePeriod}
+              monitorData={monitorData}
+              analytics={analytics}
+              onChange={onChange}
+              onJumpToSection={onJumpToSection}
+              onToast={onToast}
+            />
           )}
         </>
       )}

@@ -3082,6 +3082,7 @@ function CourseFileApp() {
             <StudentMonitorView
               course={activeCourse}
               students={students}
+              syllabus={getDocPayload<SyllabusPayload>('syllabus')}
               lessonPlan={getDocPayload<LessonPlanPayload>('lesson_plan')}
               monitorData={activeMonitorData}
               plannerData={activePlannerData}
@@ -3096,6 +3097,7 @@ function CourseFileApp() {
               }}
               onExportSummaryPdf={handleExportMonitorSummaryPdf}
               onExportSummaryWord={handleExportMonitorSummaryWord}
+              onToast={toast}
             />
           ) : loadingCourseData ? (
             <div className="flex-1 flex items-center justify-center p-10">

@@ -968,6 +968,27 @@ export interface RemedialActionLog {
   outcome: string;
 }
 
+export type StudentTaskTarget = 'at-risk' | 'progressing' | 'mastered' | 'all';
+
+export interface StudentProgressTask {
+  id: string;
+  targetGroup: StudentTaskTarget;
+  unit: LessonPlanRow['unit'];
+  lessonRowId?: string;
+  topic: string;
+  title: string;
+  instructions: string;
+  source: 'lesson_plan' | 'syllabus' | 'custom';
+  dueDate: string;
+  createdAt: string;
+  completedStudentIds: string[];
+}
+
+export interface StudentContactInfo {
+  email?: string;
+  whatsapp?: string;
+}
+
 export interface StudentMonitorData {
   /** Keyed by `${lessonRowId}` -> `${studentId}` -> compact 12-parameter entry */
   records: Record<string, Record<string, StudentPeriodEntry>>;
@@ -978,6 +999,14 @@ export interface StudentMonitorData {
     string,
     { ciat1?: number | ''; ciat2?: number | ''; assignment1?: number | ''; assignment2?: number | '' }
   >;
+  /** Progress-based differentiated tasks linked to Lesson Plan & Syllabus */
+  tasks?: StudentProgressTask[];
+  /** Optional per-student contact directory for Gmail & WhatsApp outreach */
+  contacts?: Record<string, StudentContactInfo>;
+  /** Course Google Classroom link for quick task posting */
+  googleClassroomUrl?: string;
+  /** Course WhatsApp group label or invite note */
+  whatsappGroupLabel?: string;
   updatedAt?: string;
 }
 
@@ -1095,6 +1124,10 @@ export function createDefaultStudentMonitor(existing?: StudentMonitorData | null
     records: existing?.records && typeof existing.records === 'object' ? existing.records : {},
     remedialLogs: existing?.remedialLogs && typeof existing.remedialLogs === 'object' ? existing.remedialLogs : {},
     marksOverlay: existing?.marksOverlay && typeof existing.marksOverlay === 'object' ? existing.marksOverlay : {},
+    tasks: Array.isArray(existing?.tasks) ? existing.tasks : [],
+    contacts: existing?.contacts && typeof existing.contacts === 'object' ? existing.contacts : {},
+    googleClassroomUrl: typeof existing?.googleClassroomUrl === 'string' ? existing.googleClassroomUrl : '',
+    whatsappGroupLabel: typeof existing?.whatsappGroupLabel === 'string' ? existing.whatsappGroupLabel : '',
     updatedAt: existing?.updatedAt || '',
   };
 }
