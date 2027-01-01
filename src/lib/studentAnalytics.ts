@@ -106,9 +106,10 @@ export function computeMonitorAnalytics(
       if (entry.ext === 'P' || entry.ext === 'R') exitMissedCount += 1;
     });
 
+    const weakCutoff = monitor.thresholds?.weakClarityThreshold ?? 3.0;
     const avgClarity = trackedCount > 0 ? claritySum / trackedCount : 0;
     const avgDerivation = trackedCount > 0 ? derivSum / trackedCount : 0;
-    const isWeakTopic = trackedCount > 0 && avgClarity < 3.0;
+    const isWeakTopic = trackedCount > 0 && avgClarity < weakCutoff;
 
     return {
       row,
@@ -125,6 +126,10 @@ export function computeMonitorAnalytics(
 
   const weakPeriodIds = new Set(periodInsights.filter((p) => p.isWeakTopic).map((p) => p.row.id));
   const weakPeriods = periodInsights.filter((p) => p.isWeakTopic);
+
+  const weakCutoff = monitor.thresholds?.weakClarityThreshold ?? 3.0;
+  const consecLimit = monitor.thresholds?.consecutiveLowCount ?? 3;
+  const exitLimit = monitor.thresholds?.exitMissFlagCount ?? 2;
 
   const studentInsights: StudentInsight[] = students.map((student) => {
     let trackedPeriods = 0;
@@ -160,7 +165,7 @@ export function computeMonitorAnalytics(
 
       if (entry.ext === 'P' || entry.ext === 'R') exitTicketMisses += 1;
 
-      if (cla < 3) {
+      if (cla < weakCutoff) {
         curStreak += 1;
         if (curStreak > maxConsecutiveLowClarity) maxConsecutiveLowClarity = curStreak;
       } else {
@@ -192,13 +197,13 @@ export function computeMonitorAnalytics(
     const avgDerivation = trackedPeriods > 0 ? derivSum / trackedPeriods : 0;
 
     const riskReasons: string[] = [];
-    if (maxConsecutiveLowClarity >= 3) {
-      riskReasons.push(`${maxConsecutiveLowClarity} consecutive periods < 3/5 clarity`);
+    if (maxConsecutiveLowClarity >= consecLimit) {
+      riskReasons.push(`${maxConsecutiveLowClarity} consecutive periods < ${weakCutoff.toFixed(1)}/5 clarity`);
     }
-    if (exitTicketMisses >= 2) {
+    if (exitTicketMisses >= exitLimit) {
       riskReasons.push(`${exitTicketMisses} missed / re-do exit-tickets`);
     }
-    if (trackedPeriods > 0 && avgClarity < 2.6 && maxConsecutiveLowClarity < 3) {
+    if (trackedPeriods > 0 && avgClarity < Math.max(2.0, weakCutoff - 0.4) && maxConsecutiveLowClarity < consecLimit) {
       riskReasons.push(`Low avg clarity (${avgClarity.toFixed(1)}/5)`);
     }
     if (trackedPeriods >= 3 && attendancePct < 75) {
@@ -975,4 +980,203 @@ export function buildWhatsAppShareUrl(message: string, phone?: string): string {
   }
   return `https://wa.me/?text=${encoded}`;
 }
+
+// ---------------------------------------------------------------------------
+// Advanced Monitoring Diagnostics & CSV Export Helpers
+// ---------------------------------------------------------------------------
+
+export interface ParameterDiagnostic {
+  key: string;
+  index: number;
+  label: string;
+  pct: number; // 0–100 normalized score
+  displayValue: string;
+  detail: string;
+  sampleCount: number;
+}
+
+export function computeParameterBreakdown(
+  students: StudentRecord[],
+  lessonPlan: LessonPlanPayload,
+  monitorData: StudentMonitorData,
+): { totalEntries: number; diagnostics: ParameterDiagnostic[] } {
+  const rows = lessonPlan.rows || [];
+  const records = monitorData.records || {};
+  let total = 0;
+  let attOk = 0;
+  let recStrong = 0;
+  let focActive = 0;
+  let claSum = 0;
+  let derSum = 0;
+  let numIndep = 0;
+  let dbtEngaged = 0;
+  let ntsComplete = 0;
+  let extDone = 0;
+  let tutDemo = 0;
+  let masMastered = 0;
+  let noted = 0;
+
+  rows.forEach((row) => {
+    const bucket = records[row.id];
+    if (!bucket) return;
+    students.forEach((stu) => {
+      const e = bucket[stu.id];
+      if (!e) return;
+      total += 1;
+      if (e.att === 'P' || e.att === 'L') attOk += 1;
+      if (e.rec === 'S') recStrong += 1;
+      if (e.foc === 'A') focActive += 1;
+      claSum += Number(e.cla) || 0;
+      derSum += Number(e.der) || 0;
+      if (e.num === 'I') numIndep += 1;
+      if (e.dbt === 'H' || e.dbt === 'M') dbtEngaged += 1;
+      if (e.nts === 'C') ntsComplete += 1;
+      if (e.ext === 'D') extDone += 1;
+      if (e.tut === 'D') tutDemo += 1;
+      if (e.mas === 'M') masMastered += 1;
+      if (e.note && e.note.trim()) noted += 1;
+    });
+  });
+
+  const pctOf = (n: number) => (total > 0 ? Math.round((n / total) * 100) : 0);
+  const claAvg = total > 0 ? claSum / total : 0;
+  const derAvg = total > 0 ? derSum / total : 0;
+
+  const diagnostics: ParameterDiagnostic[] = [
+    { key: 'att', index: 1, label: 'Attendance & Punctuality', pct: pctOf(attOk), displayValue: `${pctOf(attOk)}%`, detail: `${attOk}/${total} present or late`, sampleCount: total },
+    { key: 'rec', index: 2, label: 'Prerequisite Recall (Strong)', pct: pctOf(recStrong), displayValue: `${pctOf(recStrong)}%`, detail: `${recStrong}/${total} strong recall`, sampleCount: total },
+    { key: 'foc', index: 3, label: 'Active Focus & Attention', pct: pctOf(focActive), displayValue: `${pctOf(focActive)}%`, detail: `${focActive}/${total} actively focused`, sampleCount: total },
+    { key: 'cla', index: 4, label: 'Core Theory Clarity', pct: Math.round((claAvg / 5) * 100), displayValue: total > 0 ? `${claAvg.toFixed(2)}/5` : '—', detail: 'Target ≥ 3.5 / 5', sampleCount: total },
+    { key: 'der', index: 5, label: 'Derivation Comprehension', pct: Math.round((derAvg / 5) * 100), displayValue: total > 0 ? `${derAvg.toFixed(2)}/5` : '—', detail: 'Target ≥ 3.2 / 5', sampleCount: total },
+    { key: 'num', index: 6, label: 'Numerical Independence', pct: pctOf(numIndep), displayValue: `${pctOf(numIndep)}%`, detail: `${numIndep}/${total} independent`, sampleCount: total },
+    { key: 'dbt', index: 7, label: 'Doubt Interaction (Hi/Mod)', pct: pctOf(dbtEngaged), displayValue: `${pctOf(dbtEngaged)}%`, detail: `${dbtEngaged}/${total} interactive`, sampleCount: total },
+    { key: 'nts', index: 8, label: 'Complete Notes & Sketches', pct: pctOf(ntsComplete), displayValue: `${pctOf(ntsComplete)}%`, detail: `${ntsComplete}/${total} complete`, sampleCount: total },
+    { key: 'ext', index: 9, label: 'Exit-Ticket Completion', pct: pctOf(extDone), displayValue: `${pctOf(extDone)}%`, detail: `${extDone}/${total} done`, sampleCount: total },
+    { key: 'tut', index: 10, label: 'Tutorial Application Ready', pct: pctOf(tutDemo), displayValue: `${pctOf(tutDemo)}%`, detail: `${tutDemo}/${total} demonstrated`, sampleCount: total },
+    { key: 'mas', index: 11, label: 'Topic Mastery (Mastered)', pct: pctOf(masMastered), displayValue: `${pctOf(masMastered)}%`, detail: `${masMastered}/${total} mastered`, sampleCount: total },
+    { key: 'note', index: 12, label: 'Faculty Observation Logged', pct: pctOf(noted), displayValue: `${noted}`, detail: `${noted}/${total} entries noted`, sampleCount: total },
+  ];
+
+  return { totalEntries: total, diagnostics };
+}
+
+function escapeCsvCell(v: string | number | undefined | null): string {
+  const s = String(v ?? '');
+  if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+
+export function buildMonitorCsv(
+  students: StudentRecord[],
+  lessonPlan: LessonPlanPayload,
+  monitorData: StudentMonitorData,
+  analytics: CourseMonitorAnalytics,
+  mode: 'summary' | 'period',
+  activePeriodId?: string,
+): string {
+  if (mode === 'period' && activePeriodId) {
+    const period = (lessonPlan.rows || []).find((r) => r.id === activePeriodId);
+    const bucket = monitorData.records[activePeriodId] || {};
+    const header = [
+      'Reg No',
+      'Student Name',
+      'Unit',
+      'Period Topic',
+      'Attendance',
+      'Recall',
+      'Focus',
+      'Clarity (1-5)',
+      'Derivation (1-5)',
+      'Numerical',
+      'Doubts',
+      'Notes',
+      'Exit Ticket',
+      'Tutorial',
+      'Mastery',
+      'Observation Note',
+    ];
+    const rows = students.map((stu) => {
+      const e = bucket[stu.id];
+      return [
+        stu.regNo,
+        stu.name,
+        period?.unit || '',
+        period?.topic || '',
+        e?.att || '',
+        e?.rec || '',
+        e?.foc || '',
+        e?.cla ?? '',
+        e?.der ?? '',
+        e?.num || '',
+        e?.dbt || '',
+        e?.nts || '',
+        e?.ext || '',
+        e?.tut || '',
+        e?.mas || '',
+        e?.note || '',
+      ]
+        .map(escapeCsvCell)
+        .join(',');
+    });
+    return [header.map(escapeCsvCell).join(','), ...rows].join('\n');
+  }
+
+  const header = [
+    'Reg No',
+    'Student Name',
+    'Tracked Periods',
+    'Attendance %',
+    'Avg Clarity (/5)',
+    'Avg Derivation (/5)',
+    'Exit-Ticket Misses',
+    'Max Consecutive Low',
+    'Status',
+    'At-Risk Reasons',
+    'CIAT 1',
+    'CIAT 2',
+    'Assignment 1',
+    'Assignment 2',
+    'Remedial Log Count',
+    'Pinned',
+  ];
+  const pinned = new Set(monitorData.pinnedStudentIds || []);
+  const rows = analytics.studentInsights.map((s) => {
+    const marks = monitorData.marksOverlay?.[s.student.id] || {};
+    const logs = monitorData.remedialLogs?.[s.student.id]?.length || 0;
+    return [
+      s.student.regNo,
+      s.student.name,
+      s.trackedPeriods,
+      s.attendancePct,
+      s.trackedPeriods > 0 ? s.avgClarity.toFixed(2) : '',
+      s.trackedPeriods > 0 ? s.avgDerivation.toFixed(2) : '',
+      s.exitTicketMisses,
+      s.maxConsecutiveLowClarity,
+      s.overallStatus,
+      s.riskReasons.join('; '),
+      marks.ciat1 ?? '',
+      marks.ciat2 ?? '',
+      marks.assignment1 ?? '',
+      marks.assignment2 ?? '',
+      logs,
+      pinned.has(s.student.id) ? 'Yes' : 'No',
+    ]
+      .map(escapeCsvCell)
+      .join(',');
+  });
+  return [header.map(escapeCsvCell).join(','), ...rows].join('\n');
+}
+
+export function triggerCsvDownload(filename: string, csvContent: string): void {
+  const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename.replace(/[^a-zA-Z0-9._-]+/g, '_');
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 

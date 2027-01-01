@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { UndoRedoControls } from './UndoRedoControls';
 import {
   AlertTriangle,
   BookCheck,
@@ -194,7 +195,7 @@ export const AssessmentPlannerPanel: React.FC<AssessmentPlannerPanelProps> = ({
   };
 
   return (
-    <div className="bg-white border border-slate-200 rounded-lg overflow-hidden space-y-0">
+    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden space-y-0">
       {/* Header Banner */}
       <div className="px-5 py-4 bg-gradient-to-r from-[#102542] via-[#1B365D] to-[#0D9488] text-white flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -206,6 +207,7 @@ export const AssessmentPlannerPanel: React.FC<AssessmentPlannerPanelProps> = ({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <UndoRedoControls />
           {onExportMatrixWord && (
             <button
               type="button"
@@ -364,7 +366,10 @@ export const AssessmentPlannerPanel: React.FC<AssessmentPlannerPanelProps> = ({
             <div className="space-y-6">
               {/* Part A Table */}
               <div>
-                <h3 className="text-xs font-semibold text-slate-900 mb-2">Part A — 2 Marks Conceptual Checks (10 × 2 = 20 Marks)</h3>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">Part A — 2 Marks Conceptual Checks (10 × 2 = 20 Marks)</h3>
+                  <UndoRedoControls />
+                </div>
                 <div className="overflow-x-auto border border-slate-200 rounded-md">
                   <table className="w-full text-xs border-collapse">
                     <thead>
@@ -408,7 +413,10 @@ export const AssessmentPlannerPanel: React.FC<AssessmentPlannerPanelProps> = ({
 
               {/* Part B Table */}
               <div>
-                <h3 className="text-xs font-semibold text-slate-900 mb-2">Part B — Derivations &amp; Numerical Problems ((a) OR (b), 40 Marks)</h3>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">Part B — Derivations &amp; Numerical Problems ((a) OR (b), 40 Marks)</h3>
+                  <UndoRedoControls />
+                </div>
                 <div className="space-y-3">
                   {activeCiat.partB.map((q, idx) => (
                     <div key={q.qNo} className="border border-slate-200 rounded-md p-3 space-y-2.5 bg-slate-50/40">
@@ -453,12 +461,15 @@ export const AssessmentPlannerPanel: React.FC<AssessmentPlannerPanelProps> = ({
               {/* Answer Key Directly Below Questions */}
               {activeCiat.showAnswerKey && (
                 <div className="border border-emerald-200 bg-emerald-50/35 rounded-lg p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-xs font-semibold text-emerald-950 inline-flex items-center gap-1.5">
-                      <BookCheck className="w-4 h-4 text-emerald-700" />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-semibold text-emerald-950 dark:text-emerald-200 inline-flex items-center gap-1.5">
+                      <BookCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
                       CIAT-{activeCiat.ciatNumber} Answer Key &amp; Marking Scheme
                     </h3>
-                    <span className="text-[10.5px] text-emerald-800">Synced directly to Section 14</span>
+                    <div className="flex items-center gap-2">
+                      <UndoRedoControls />
+                      <span className="text-[10.5px] text-emerald-800 dark:text-emerald-300">Synced directly to Section 14</span>
+                    </div>
                   </div>
                   <div className="space-y-1.5 text-[11.5px] text-slate-800">
                     {activeCiat.partA.map((q) => (

@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
@@ -27,6 +28,13 @@
     -webkit-font-smoothing: antialiased;
   }
 
+  html.dark,
+  html.dark body,
+  html.dark #root {
+    background-color: #0b1220;
+    color: #e2e8f0;
+  }
+
   h1,
   h2,
   h3,
@@ -45,12 +53,21 @@
     #f3f7fc;
 }
 
+.dark .app-colorful-canvas {
+  background:
+    radial-gradient(at 8% 12%, rgba(14, 165, 233, 0.12) 0px, transparent 48%),
+    radial-gradient(at 92% 10%, rgba(99, 102, 241, 0.10) 0px, transparent 46%),
+    radial-gradient(at 85% 92%, rgba(16, 185, 129, 0.08) 0px, transparent 48%),
+    #0b1220;
+}
+
 .sasurie-accent-bar {
   background: linear-gradient(90deg, #1b365d 0%, #0284c7 26%, #059669 52%, #f59e0b 78%, #dc2626 100%);
 }
 
 @media print {
-  .app-colorful-canvas {
+  .app-colorful-canvas,
+  .dark .app-colorful-canvas {
     background: #ffffff !important;
   }
 }
@@ -69,6 +86,12 @@
 }
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(2, 132, 199, 0.45);
+}
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.28);
+}
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 189, 248, 0.48);
 }
 
 .tabular-nums {
@@ -277,8 +300,13 @@
   gap: 24px;
 }
 
+.dark .sheet-preview-stage {
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 52%, #0f1d2e 100%);
+}
+
 @media print {
-  .sheet-preview-stage {
+  .sheet-preview-stage,
+  .dark .sheet-preview-stage {
     background: #ffffff !important;
     padding: 0 !important;
     gap: 0 !important;

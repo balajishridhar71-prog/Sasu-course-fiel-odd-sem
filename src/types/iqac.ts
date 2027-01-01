@@ -1007,6 +1007,16 @@ export interface StudentMonitorData {
   googleClassroomUrl?: string;
   /** Course WhatsApp group label or invite note */
   whatsappGroupLabel?: string;
+  /** Pinned priority students for close daily follow-up */
+  pinnedStudentIds?: string[];
+  /** Per-period session reflection / class takeaway notes */
+  periodNotes?: Record<string, string>;
+  /** Optional configurable monitoring alert thresholds */
+  thresholds?: {
+    weakClarityThreshold?: number;
+    exitMissFlagCount?: number;
+    consecutiveLowCount?: number;
+  };
   updatedAt?: string;
 }
 
@@ -1128,6 +1138,22 @@ export function createDefaultStudentMonitor(existing?: StudentMonitorData | null
     contacts: existing?.contacts && typeof existing.contacts === 'object' ? existing.contacts : {},
     googleClassroomUrl: typeof existing?.googleClassroomUrl === 'string' ? existing.googleClassroomUrl : '',
     whatsappGroupLabel: typeof existing?.whatsappGroupLabel === 'string' ? existing.whatsappGroupLabel : '',
+    pinnedStudentIds: Array.isArray(existing?.pinnedStudentIds) ? existing.pinnedStudentIds : [],
+    periodNotes: existing?.periodNotes && typeof existing.periodNotes === 'object' ? existing.periodNotes : {},
+    thresholds: {
+      weakClarityThreshold:
+        typeof existing?.thresholds?.weakClarityThreshold === 'number'
+          ? Math.max(2, Math.min(4.5, existing.thresholds.weakClarityThreshold))
+          : 3.0,
+      exitMissFlagCount:
+        typeof existing?.thresholds?.exitMissFlagCount === 'number'
+          ? Math.max(1, Math.min(6, Math.round(existing.thresholds.exitMissFlagCount)))
+          : 2,
+      consecutiveLowCount:
+        typeof existing?.thresholds?.consecutiveLowCount === 'number'
+          ? Math.max(2, Math.min(6, Math.round(existing.thresholds.consecutiveLowCount)))
+          : 3,
+    },
     updatedAt: existing?.updatedAt || '',
   };
 }

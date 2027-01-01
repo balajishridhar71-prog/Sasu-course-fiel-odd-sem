@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { CalendarCheck, Plus, Trash2 } from 'lucide-react';
+import { UndoRedoControls } from './UndoRedoControls';
 import {
   COMMITTEE_AGENDA_ITEMS,
   COURSE_FEEDBACK_QUESTIONS,
@@ -50,10 +51,13 @@ export const TocEditor: React.FC<{
 
   return (
     <div className="space-y-5">
-      <section className="bg-white border border-slate-200 rounded-lg p-5">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-          <h2 className="text-sm font-semibold text-slate-900">Master Course Header (Shared Across All 16 Sheets)</h2>
-          <BulkEntryButton compact onClick={() => setHeaderBulkOpen(true)} />
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Master Course Header (Shared Across All 16 Sheets)</h2>
+          <div className="flex items-center gap-2">
+            <UndoRedoControls />
+            <BulkEntryButton compact onClick={() => setHeaderBulkOpen(true)} />
+          </div>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {[
@@ -89,15 +93,18 @@ export const TocEditor: React.FC<{
         </div>
       </section>
 
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-5 py-3 border-b border-slate-200">
-          <h2 className="text-sm font-semibold text-slate-900">Checklist Availability (Items 1–16)</h2>
-          <p className="text-xs text-slate-500">Auto-computed from populated documents; override manually if needed.</p>
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+        <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Checklist Availability (Items 1–16)</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Auto-computed from populated documents; override manually if needed.</p>
+          </div>
+          <UndoRedoControls />
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs border-collapse">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 text-left">
+              <tr className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-left">
                 <th className="py-2 px-3 w-12 text-center">#</th>
                 <th className="py-2 px-3">Contents</th>
                 <th className="py-2 px-3 w-40">Filing Note</th>
@@ -141,14 +148,15 @@ export const TocEditor: React.FC<{
         </div>
       </section>
 
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-5 py-3 border-b border-slate-200">
-          <h2 className="text-sm font-semibold text-slate-900">Item 17 · CIAT &amp; ESE Evidence Matrix</h2>
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+        <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Item 17 · CIAT &amp; ESE Evidence Matrix</h2>
+          <UndoRedoControls />
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs border-collapse">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 text-center">
+              <tr className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-center">
                 <th className="py-2 px-3 text-left">Test</th>
                 <th className="py-2 px-2">Question Paper</th>
                 <th className="py-2 px-2">Answer Key</th>
@@ -215,14 +223,15 @@ export const TocEditor: React.FC<{
         </div>
       </section>
 
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-5 py-3 border-b border-slate-200">
-          <h2 className="text-sm font-semibold text-slate-900">Item 18 · Other Assessments</h2>
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+        <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Item 18 · Other Assessments</h2>
+          <UndoRedoControls />
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs border-collapse">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 text-center">
+              <tr className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-center">
                 <th className="py-2 px-2 text-left w-36">Type</th>
                 <th className="py-2 px-2">QP</th>
                 <th className="py-2 px-2">Answer Key</th>
@@ -426,10 +435,13 @@ export const NominalListEditor: React.FC<{
 
   return (
     <div className="space-y-5">
-      <section className="bg-white border border-slate-200 rounded-lg p-5">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-          <h2 className="text-sm font-semibold text-slate-900">Add Student</h2>
-          <BulkEntryButton compact label="Bulk Entry (Excel / Word / .docx)" onClick={() => setPasteOpen(true)} />
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Add Student</h2>
+          <div className="flex items-center gap-2">
+            <UndoRedoControls />
+            <BulkEntryButton compact label="Bulk Entry (Excel / Word / .docx)" onClick={() => setPasteOpen(true)} />
+          </div>
         </div>
 
         <form onSubmit={handleAdd} className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
@@ -513,15 +525,18 @@ export const NominalListEditor: React.FC<{
         )}
       </section>
 
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-5 py-3 border-b border-slate-200 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-900">Nominal Roll ({students.length} students)</h2>
-          <span className="text-xs text-slate-500">Synced with Assignment Eval, Retest, and Slow Learners sheets</span>
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+        <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Nominal Roll ({students.length} students)</h2>
+            <span className="text-xs text-slate-500 dark:text-slate-400">Synced with Assignment Eval, Retest, and Slow Learners sheets</span>
+          </div>
+          <UndoRedoControls />
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs border-collapse">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 text-left">
+              <tr className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-left">
                 <th className="py-2 px-3 w-12 text-center">#</th>
                 <th className="py-2 px-2 w-40">Reg. No.</th>
                 <th className="py-2 px-2">Student Name</th>
@@ -618,7 +633,7 @@ export const SyllabusEditor: React.FC<{
 
   return (
     <div className="space-y-5">
-      <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-4">
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
           {(['l', 't', 'p', 'c'] as const).map((k) => (
             <label key={k} className="block">
@@ -658,10 +673,13 @@ export const SyllabusEditor: React.FC<{
         </div>
       </section>
 
-      <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-slate-900">Syllabus Units (I – V)</h2>
-          <BulkEntryButton compact label="Bulk Entry (All Units)" onClick={() => setBulkTarget({ kind: 'all_units' })} />
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Syllabus Units (I – V)</h2>
+          <div className="flex items-center gap-2">
+            <UndoRedoControls />
+            <BulkEntryButton compact label="Bulk Entry (All Units)" onClick={() => setBulkTarget({ kind: 'all_units' })} />
+          </div>
         </div>
         {data.units.map((u, idx) => (
           <div key={u.unit} className="pb-4 border-b border-slate-100 last:border-b-0 last:pb-0 space-y-2">
@@ -708,7 +726,7 @@ export const SyllabusEditor: React.FC<{
         ))}
       </section>
 
-      <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-4">
         <div>
           <div className="flex items-center justify-between mb-1">
             <span className="text-xs font-medium text-slate-600">Course Outcomes</span>
@@ -846,12 +864,13 @@ export const LectureNotesEditor: React.FC<{
   const [bulkOpen, setBulkOpen] = useState(false);
 
   return (
-    <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+    <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold text-slate-900">Google Classroom Lecture Notes Links</h2>
-          <p className="text-xs text-slate-500">Add shared links for all units or individual modules.</p>
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Google Classroom Lecture Notes Links</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Add shared links for all units or individual modules.</p>
         </div>
+        <UndoRedoControls />
         <div className="flex items-center gap-2">
           <BulkEntryButton compact onClick={() => setBulkOpen(true)} />
           <button
@@ -946,7 +965,7 @@ export const FeedbackEditor: React.FC<{
 
   return (
     <div className="space-y-5">
-      <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <label className="block">
             <span className="block text-xs font-medium text-slate-600 mb-1">Degree / Branch</span>
@@ -1049,17 +1068,18 @@ export const FeedbackEditor: React.FC<{
         </div>
       </section>
 
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-5 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-slate-900">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+        <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             {mode === 'course' ? 'Course Feedback Ratings' : 'Faculty Feedback Ratings'} ({questions.length} Questions)
           </h2>
+          <UndoRedoControls />
           <BulkEntryButton compact onClick={() => setBulkOpen(true)} />
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs border-collapse min-w-[700px]">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 text-center">
+              <tr className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-center">
                 <th className="py-2 px-2 w-10">#</th>
                 <th className="py-2 px-2 text-left">Question</th>
                 <th className="py-2 px-1 w-20">Exc (5)</th>
@@ -1142,7 +1162,7 @@ export const CommitteeMinutesEditor: React.FC<{
 
   return (
     <div className="space-y-5">
-      <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-4">
         <label className="block max-w-sm">
           <span className="block text-xs font-medium text-slate-600 mb-1">Date &amp; Time of Meeting</span>
           <input
@@ -1155,8 +1175,9 @@ export const CommitteeMinutesEditor: React.FC<{
         </label>
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-          <h3 className="text-sm font-semibold text-slate-900">Members Present</h3>
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Members Present</h3>
           <div className="flex items-center gap-2">
+            <UndoRedoControls />
             <BulkEntryButton compact onClick={() => setBulkMode('members')} />
             <button
               type="button"
@@ -1205,10 +1226,13 @@ export const CommitteeMinutesEditor: React.FC<{
         </div>
       </section>
 
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-5 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-slate-900">Agenda &amp; Minutes (Items 1–10)</h3>
-          <BulkEntryButton compact onClick={() => setBulkMode('agenda')} />
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+        <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Agenda &amp; Minutes (Items 1–10)</h3>
+          <div className="flex items-center gap-2">
+            <UndoRedoControls />
+            <BulkEntryButton compact onClick={() => setBulkMode('agenda')} />
+          </div>
         </div>
         <div className="divide-y divide-slate-100">
           {COMMITTEE_AGENDA_ITEMS.map((item, idx) => {
@@ -1330,7 +1354,7 @@ export const RetestSlowLearnersEditor: React.FC<{
   onUpdateAssessment: (student: StudentRecord) => Promise<void>;
 }> = ({ data, students, onChange, onUpdateAssessment }) => (
   <div className="space-y-5">
-    <section className="bg-white border border-slate-200 rounded-lg p-5 grid grid-cols-1 md:grid-cols-3 gap-4">
+    <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 grid grid-cols-1 md:grid-cols-3 gap-4">
       <label className="block">
         <span className="block text-xs font-medium text-slate-600 mb-1">Retest Heading</span>
         <input
@@ -1361,15 +1385,18 @@ export const RetestSlowLearnersEditor: React.FC<{
       </label>
     </section>
 
-    <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-      <div className="px-5 py-3 border-b border-slate-200">
-        <h2 className="text-sm font-semibold text-slate-900">Select Students for Retest Attendance &amp; Slow Learners List</h2>
-        <p className="text-xs text-slate-500">Checked students populate both printable PDF sheets automatically.</p>
+    <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+      <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Select Students for Retest Attendance &amp; Slow Learners List</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Checked students populate both printable PDF sheets automatically.</p>
+        </div>
+        <UndoRedoControls />
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-xs border-collapse">
           <thead>
-            <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 text-left">
+            <tr className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-left">
               <th className="py-2 px-3 w-36">Reg. No.</th>
               <th className="py-2 px-3">Student Name</th>
               <th className="py-2 px-3 w-28 text-center">Residence</th>
@@ -1439,7 +1466,7 @@ export const AssignmentQpEditor: React.FC<{
 
   return (
     <div className="space-y-5">
-      <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-4">
         {(hasAsg1 || hasAsg2) && yearCalendar && (
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
             <span className="text-xs text-slate-600">
@@ -1514,10 +1541,13 @@ export const AssignmentQpEditor: React.FC<{
         </div>
       </section>
 
-      <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-4">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-slate-900">Assignment Questions (Q1 – Q4)</h2>
-          <BulkEntryButton compact onClick={() => setBulkOpen(true)} />
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Assignment Questions (Q1 – Q4)</h2>
+          <div className="flex items-center gap-2">
+            <UndoRedoControls />
+            <BulkEntryButton compact onClick={() => setBulkOpen(true)} />
+          </div>
         </div>
         {data.questions.map((q, idx) => (
           <div key={q.qNo} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-start pb-3 border-b border-slate-100 last:border-b-0">
@@ -1593,14 +1623,15 @@ export const AssignmentEvalEditor: React.FC<{
   const [bulkOpen, setBulkOpen] = useState(false);
 
   return (
-    <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+    <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
       <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold text-slate-900">Assignment Rubric Marks (Max 40)</h2>
-          <p className="text-xs text-slate-500">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Assignment Rubric Marks (Max 40)</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             Select a student to highlight in Print Preview. Content (20) + Presentation (10) + Timeliness (10).
           </p>
         </div>
+        <UndoRedoControls />
         <div className="flex flex-wrap items-center gap-2">
           {students.length > 0 && (
             <>
@@ -1624,7 +1655,7 @@ export const AssignmentEvalEditor: React.FC<{
       <div className="overflow-x-auto">
         <table className="w-full text-xs border-collapse">
           <thead>
-            <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 text-center">
+            <tr className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-center">
               <th className="py-2 px-3 text-left w-32">Reg. No.</th>
               <th className="py-2 px-3 text-left">Student Name</th>
               <th className="py-2 px-2 w-28">Content (20)</th>
@@ -1734,7 +1765,7 @@ export const AnswerKeyEditor: React.FC<{
   const [bulkOpen, setBulkOpen] = useState(false);
 
   return (
-    <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+    <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <label className="block flex-1 min-w-[220px] max-w-md">
           <span className="block text-xs font-medium text-slate-600 mb-1">Document Heading</span>
@@ -1824,7 +1855,7 @@ export const CiatQpEditor: React.FC<{
 
   return (
     <div className="space-y-5">
-      <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-4">
         {yearCalendar && (calDateLabel || calQpSub) && (
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
             <div className="text-xs text-slate-600">
@@ -1898,11 +1929,12 @@ export const CiatQpEditor: React.FC<{
         </div>
       </section>
 
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-5 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-slate-900">Section A (Answer All Questions)</h3>
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+        <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Section A (Answer All Questions)</h3>
           <div className="flex items-center gap-2.5">
-            <span className="text-xs font-mono text-slate-600 tabular-nums">Sum: {secATotal} Marks</span>
+            <UndoRedoControls />
+            <span className="text-xs font-mono text-slate-600 dark:text-slate-400 tabular-nums">Sum: {secATotal} Marks</span>
             <BulkEntryButton compact onClick={() => setBulkSec('A')} />
           </div>
         </div>
@@ -1954,11 +1986,12 @@ export const CiatQpEditor: React.FC<{
         </div>
       </section>
 
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-5 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-slate-900">Section B (Either / OR Questions 11–13)</h3>
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+        <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Section B (Either / OR Questions 11–13)</h3>
           <div className="flex items-center gap-2.5">
-            <span className="text-xs font-mono text-slate-600 tabular-nums">Sum: {secBTotal} Marks (Total {secATotal + secBTotal})</span>
+            <UndoRedoControls />
+            <span className="text-xs font-mono text-slate-600 dark:text-slate-400 tabular-nums">Sum: {secBTotal} Marks (Total {secATotal + secBTotal})</span>
             <BulkEntryButton compact onClick={() => setBulkSec('B')} />
           </div>
         </div>
@@ -2100,10 +2133,13 @@ export const RemedialEditor: React.FC<{
   const [bulkOpen, setBulkOpen] = useState(false);
 
   return (
-    <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-      <div className="px-5 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-slate-900">Follow-up Actions for Weak / Failed Candidates</h2>
-        <BulkEntryButton compact onClick={() => setBulkOpen(true)} />
+    <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+      <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Follow-up Actions for Weak / Failed Candidates</h2>
+        <div className="flex items-center gap-2">
+          <UndoRedoControls />
+          <BulkEntryButton compact onClick={() => setBulkOpen(true)} />
+        </div>
       </div>
       <div className="divide-y divide-slate-100">
         {data.rows.map((r, idx) => (

@@ -32,6 +32,7 @@ import {
   type CourseMonitorAnalytics,
   formatTaskShareMessage,
 } from '../lib/studentAnalytics';
+import { UndoRedoControls } from './UndoRedoControls';
 
 interface StudentTasksOutreachPanelProps {
   course: CourseBinder;
@@ -216,43 +217,46 @@ export const StudentTasksOutreachPanel: React.FC<StudentTasksOutreachPanelProps>
   return (
     <div className="space-y-5">
       {/* 1. Google Classroom / Gmail / WhatsApp Channels Setup */}
-      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+        <div className="px-4 py-3 bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Share Channels · Google Classroom, Gmail &amp; WhatsApp
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Connect your course link and student contacts once to share differentiated tasks in one click.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setContactsOpen((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#1B365D] bg-white border border-slate-300 rounded-md hover:bg-slate-50"
-          >
-            <Users className="w-3.5 h-3.5" />
-            Student Contacts ({emailsWithCount} emails · {phonesWithCount} WhatsApp)
-            {contactsOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <UndoRedoControls />
+            <button
+              type="button"
+              onClick={() => setContactsOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#1B365D] dark:text-sky-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800"
+            >
+              <Users className="w-3.5 h-3.5" />
+              Student Contacts ({emailsWithCount} emails · {phonesWithCount} WhatsApp)
+              {contactsOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+          </div>
         </div>
 
         <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
           <label className="block">
-            <span className="font-medium text-slate-700 block mb-1">Google Classroom Course URL</span>
+            <span className="font-medium text-slate-700 dark:text-slate-300 block mb-1">Google Classroom Course URL</span>
             <div className="flex gap-2">
               <input
                 type="url"
                 value={monitorData.googleClassroomUrl || ''}
                 placeholder="https://classroom.google.com/c/..."
                 onChange={(e) => onChange({ ...monitorData, googleClassroomUrl: e.target.value })}
-                className="flex-1 px-2.5 py-1.5 border border-slate-300 rounded-md bg-white"
+                className="flex-1 px-2.5 py-1.5 border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
               />
               <a
                 href={safeClassroomHref}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 font-medium text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-md hover:bg-emerald-100 whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 font-medium text-emerald-900 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 rounded-md hover:bg-emerald-100 dark:hover:bg-emerald-900/60 whitespace-nowrap"
               >
                 Open
                 <ExternalLink className="w-3 h-3" />
@@ -260,21 +264,21 @@ export const StudentTasksOutreachPanel: React.FC<StudentTasksOutreachPanelProps>
             </div>
           </label>
           <label className="block">
-            <span className="font-medium text-slate-700 block mb-1">WhatsApp Class Group Label / Link</span>
+            <span className="font-medium text-slate-700 dark:text-slate-300 block mb-1">WhatsApp Class Group Label / Link</span>
             <input
               type="text"
               value={monitorData.whatsappGroupLabel || ''}
               placeholder="e.g. III Civil A — Structural Analysis Group"
               onChange={(e) => onChange({ ...monitorData, whatsappGroupLabel: e.target.value })}
-              className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md bg-white"
+              className="w-full px-2.5 py-1.5 border border-slate-300 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
             />
           </label>
         </div>
 
         {contactsOpen && (
-          <div className="border-t border-slate-200 overflow-x-auto max-h-64 overflow-y-auto">
+          <div className="border-t border-slate-200 dark:border-slate-800 overflow-x-auto max-h-64 overflow-y-auto">
             <table className="w-full text-xs border-collapse">
-              <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-slate-600 text-left">
+              <thead className="sticky top-0 bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-left">
                 <tr>
                   <th className="py-2 px-3 w-32">Reg. No.</th>
                   <th className="py-2 px-3">Student Name</th>
@@ -284,16 +288,16 @@ export const StudentTasksOutreachPanel: React.FC<StudentTasksOutreachPanelProps>
               </thead>
               <tbody>
                 {students.map((s) => (
-                  <tr key={s.id} className="border-b border-slate-100 last:border-b-0">
-                    <td className="py-1.5 px-3 font-mono">{s.regNo}</td>
-                    <td className="py-1.5 px-3 font-medium text-slate-800">{s.name}</td>
+                  <tr key={s.id} className="border-b border-slate-100 dark:border-slate-800 last:border-b-0">
+                    <td className="py-1.5 px-3 font-mono dark:text-slate-300">{s.regNo}</td>
+                    <td className="py-1.5 px-3 font-medium text-slate-800 dark:text-slate-100">{s.name}</td>
                     <td className="py-1.5 px-3">
                       <input
                         type="email"
                         value={contacts[s.id]?.email || ''}
                         placeholder="student@sasurie.com"
                         onChange={(e) => updateContact(s.id, 'email', e.target.value)}
-                        className="w-full px-2 py-1 border border-slate-200 rounded bg-white"
+                        className="w-full px-2 py-1 border border-slate-200 dark:border-slate-700 rounded bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                       />
                     </td>
                     <td className="py-1.5 px-3">
@@ -302,7 +306,7 @@ export const StudentTasksOutreachPanel: React.FC<StudentTasksOutreachPanelProps>
                         value={contacts[s.id]?.whatsapp || ''}
                         placeholder="9876543210"
                         onChange={(e) => updateContact(s.id, 'whatsapp', e.target.value)}
-                        className="w-full px-2 py-1 font-mono border border-slate-200 rounded bg-white"
+                        className="w-full px-2 py-1 font-mono border border-slate-200 dark:border-slate-700 rounded bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                       />
                     </td>
                   </tr>
@@ -314,15 +318,15 @@ export const StudentTasksOutreachPanel: React.FC<StudentTasksOutreachPanelProps>
       </div>
 
       {/* 2. Progress-Based Task Builder */}
-      <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Assign Tasks Based on Student Progress
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Active Lecture Plan link:{' '}
-              <strong className="text-slate-800">
+              <strong className="text-slate-800 dark:text-slate-200">
                 {activePeriod ? `${activePeriod.unit} · ${activePeriod.topic || 'Untitled Period'}` : 'None selected'}
               </strong>
               {' · '}
@@ -331,15 +335,18 @@ export const StudentTasksOutreachPanel: React.FC<StudentTasksOutreachPanelProps>
               </span>
             </p>
           </div>
-          <button
-            type="button"
-            disabled={!activePeriod}
-            onClick={handleAutoGenerateFromPeriod}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-gradient-to-r from-[#1B365D] to-[#0284C7] rounded-md hover:opacity-95 disabled:opacity-45 whitespace-nowrap"
-          >
-            <Send className="w-3.5 h-3.5" />
-            Generate 3 Tiered Tasks from Active Period
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <UndoRedoControls />
+            <button
+              type="button"
+              disabled={!activePeriod}
+              onClick={handleAutoGenerateFromPeriod}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-gradient-to-r from-[#1B365D] to-[#0284C7] rounded-md hover:opacity-95 disabled:opacity-45 whitespace-nowrap"
+            >
+              <Send className="w-3.5 h-3.5" />
+              Generate 3 Tiered Tasks from Active Period
+            </button>
+          </div>
         </div>
 
         {/* Manual Task Form */}
@@ -552,35 +559,36 @@ export const StudentTasksOutreachPanel: React.FC<StudentTasksOutreachPanelProps>
       </div>
 
       {/* 3. Check Suggestions from Syllabus & Assignments from Syllabus */}
-      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+        <div className="px-4 py-3 bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Syllabus Alignment Check · Study Suggestions &amp; Assignment Ideas (Sec. 4 → Sec. 5)
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Compares every Syllabus unit against your Lecture Plan coverage and Student Monitor clarity scores.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <UndoRedoControls />
             <button
               type="button"
               onClick={() => onJumpToSection('syllabus')}
-              className="px-2.5 py-1.5 text-xs font-medium text-[#1B365D] bg-white border border-slate-300 rounded-md hover:bg-slate-50"
+              className="px-2.5 py-1.5 text-xs font-medium text-[#1B365D] dark:text-sky-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800"
             >
               Open Syllabus (Sec. 4)
             </button>
             <button
               type="button"
               onClick={() => onJumpToSection('assignment_qp')}
-              className="px-2.5 py-1.5 text-xs font-medium text-[#1B365D] bg-sky-50 border border-sky-200 rounded-md hover:bg-sky-100"
+              className="px-2.5 py-1.5 text-xs font-medium text-[#1B365D] dark:text-sky-200 bg-sky-50 dark:bg-slate-800 border border-sky-200 dark:border-slate-700 rounded-md hover:bg-sky-100 dark:hover:bg-slate-700"
             >
               Open Assignment QP (Sec. 11)
             </button>
           </div>
         </div>
 
-        <div className="divide-y divide-slate-200">
+        <div className="divide-y divide-slate-200 dark:divide-slate-800">
           {alignment.map((u) => {
             const statusCls =
               u.status === 'Aligned'
