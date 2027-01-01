@@ -145,6 +145,62 @@ export function updateGuestCourseTocMeta(
   writeSnapshot(uid, snap);
 }
 
+export function saveGuestStudentMonitorData(
+  uid: string,
+  courseId: string,
+  currentTocMeta: CourseBinder['tocMeta'],
+  studentMonitor: NonNullable<CourseBinder['tocMeta']['studentMonitor']>,
+): CourseBinder['tocMeta'] {
+  const nextMeta: CourseBinder['tocMeta'] = {
+    ...currentTocMeta,
+    studentMonitor: {
+      ...studentMonitor,
+      updatedAt: new Date().toISOString(),
+    },
+  };
+  updateGuestCourseTocMeta(uid, courseId, nextMeta);
+  return nextMeta;
+}
+
+export function saveGuestAssessmentPlannerData(
+  uid: string,
+  courseId: string,
+  currentTocMeta: CourseBinder['tocMeta'],
+  assessmentPlanner: NonNullable<CourseBinder['tocMeta']['assessmentPlanner']>,
+): CourseBinder['tocMeta'] {
+  const nextMeta: CourseBinder['tocMeta'] = {
+    ...currentTocMeta,
+    assessmentPlanner: {
+      ...assessmentPlanner,
+      updatedAt: new Date().toISOString(),
+    },
+  };
+  updateGuestCourseTocMeta(uid, courseId, nextMeta);
+  return nextMeta;
+}
+
+export function bulkUpdateGuestStudentsSlowLearnerFlags(
+  uid: string,
+  courseId: string,
+  updates: Array<{ studentId: string; isSlowLearner: boolean; retestAttended: boolean; remarks?: string }>,
+): void {
+  if (updates.length === 0) return;
+  const snap = readSnapshot(uid);
+  const byId = new Map(updates.map((u) => [u.studentId, u]));
+  const current = snap.studentsByCourse[courseId] || [];
+  snap.studentsByCourse[courseId] = current.map((s) => {
+    const u = byId.get(s.id);
+    if (!u) return s;
+    return {
+      ...s,
+      isSlowLearner: Boolean(u.isSlowLearner),
+      retestAttended: Boolean(u.retestAttended),
+      remarks: u.remarks !== undefined ? clip(u.remarks, 200) : s.remarks,
+    };
+  });
+  writeSnapshot(uid, snap);
+}
+
 export function deleteGuestCourseBinder(uid: string, courseId: string): void {
   const snap = readSnapshot(uid);
   snap.courses = snap.courses.filter((c) => c.id !== courseId);

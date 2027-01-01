@@ -1,0 +1,741 @@
+import {
+  type AnswerKeyPayload,
+  type AssessmentPlannerData,
+  type AssignmentQpPayload,
+  type CiatQpPayload,
+  type CourseBinder,
+  type LessonPlanPayload,
+  type LessonPlanRow,
+  type PlannedAssignmentItem,
+  type PlannedAssignmentSet,
+  type PlannedCiatPaper,
+  type PlannedCiatPartAItem,
+  type PlannedCiatPartBItem,
+  type RemedialMeasuresPayload,
+  type StudentMonitorData,
+  type StudentPeriodEntry,
+  type StudentRecord,
+  type SyllabusPayload,
+} from '../types/iqac';
+
+export interface StudentInsight {
+  student: StudentRecord;
+  trackedPeriods: number;
+  presentCount: number;
+  lateCount: number;
+  absentCount: number;
+  attendancePct: number;
+  avgClarity: number;
+  avgDerivation: number;
+  exitTicketMisses: number;
+  maxConsecutiveLowClarity: number;
+  isAtRisk: boolean;
+  riskReasons: string[];
+  overallStatus: 'Mastered' | 'Progressing' | 'At-Risk' | 'Untracked';
+  unitAverages: Array<{ unit: LessonPlanRow['unit']; avgClarity: number; avgDerivation: number; count: number }>;
+  periodPoints: Array<{
+    periodId: string;
+    label: string;
+    unit: LessonPlanRow['unit'];
+    topic: string;
+    clarity: number;
+    derivation: number;
+    att: StudentPeriodEntry['att'];
+    ext: StudentPeriodEntry['ext'];
+    mas: StudentPeriodEntry['mas'];
+  }>;
+}
+
+export interface PeriodInsight {
+  row: LessonPlanRow;
+  index: number;
+  trackedCount: number;
+  presentCount: number;
+  avgClarity: number;
+  avgDerivation: number;
+  atRiskCount: number;
+  exitMissedCount: number;
+  isWeakTopic: boolean;
+}
+
+export interface CourseMonitorAnalytics {
+  studentInsights: StudentInsight[];
+  periodInsights: PeriodInsight[];
+  weakPeriodIds: Set<string>;
+  weakPeriods: PeriodInsight[];
+  atRiskStudents: StudentInsight[];
+  classAvgClarity: number;
+  classAvgAttendance: number;
+  trackedPeriodsCount: number;
+}
+
+export const ALL_UNITS: LessonPlanRow['unit'][] = ['UNIT-I', 'UNIT-II', 'UNIT-III', 'UNIT-IV', 'UNIT-V'];
+
+export function computeMasteryFromEntry(e: Pick<StudentPeriodEntry, 'cla' | 'der' | 'ext' | 'num'>): StudentPeriodEntry['mas'] {
+  const avg = (e.cla + e.der) / 2;
+  if (avg >= 4 && e.ext === 'D' && e.num !== 'S') return 'M';
+  if (avg < 3 || e.ext === 'R' || e.num === 'S') return 'A';
+  return 'P';
+}
+
+export function computeMonitorAnalytics(
+  students: StudentRecord[],
+  lessonPlan: LessonPlanPayload,
+  monitor: StudentMonitorData,
+): CourseMonitorAnalytics {
+  const rows = (lessonPlan.rows || []).filter(Boolean);
+  const records = monitor.records || {};
+
+  const periodInsights: PeriodInsight[] = rows.map((row, index) => {
+    const bucket = records[row.id] || {};
+    let trackedCount = 0;
+    let presentCount = 0;
+    let claritySum = 0;
+    let derivSum = 0;
+    let atRiskCount = 0;
+    let exitMissedCount = 0;
+
+    students.forEach((stu) => {
+      const entry = bucket[stu.id];
+      if (!entry) return;
+      trackedCount += 1;
+      if (entry.att === 'P' || entry.att === 'L') presentCount += 1;
+      claritySum += Number(entry.cla) || 0;
+      derivSum += Number(entry.der) || 0;
+      if (entry.mas === 'A') atRiskCount += 1;
+      if (entry.ext === 'P' || entry.ext === 'R') exitMissedCount += 1;
+    });
+
+    const avgClarity = trackedCount > 0 ? claritySum / trackedCount : 0;
+    const avgDerivation = trackedCount > 0 ? derivSum / trackedCount : 0;
+    const isWeakTopic = trackedCount > 0 && avgClarity < 3.0;
+
+    return {
+      row,
+      index,
+      trackedCount,
+      presentCount,
+      avgClarity,
+      avgDerivation,
+      atRiskCount,
+      exitMissedCount,
+      isWeakTopic,
+    };
+  });
+
+  const weakPeriodIds = new Set(periodInsights.filter((p) => p.isWeakTopic).map((p) => p.row.id));
+  const weakPeriods = periodInsights.filter((p) => p.isWeakTopic);
+
+  const studentInsights: StudentInsight[] = students.map((student) => {
+    let trackedPeriods = 0;
+    let presentCount = 0;
+    let lateCount = 0;
+    let absentCount = 0;
+    let claritySum = 0;
+    let derivSum = 0;
+    let exitTicketMisses = 0;
+    let curStreak = 0;
+    let maxConsecutiveLowClarity = 0;
+
+    const unitAcc = new Map<LessonPlanRow['unit'], { cSum: number; dSum: number; count: number }>();
+    ALL_UNITS.forEach((u) => unitAcc.set(u, { cSum: 0, dSum: 0, count: 0 }));
+
+    const periodPoints: StudentInsight['periodPoints'] = [];
+
+    rows.forEach((row, idx) => {
+      const entry = records[row.id]?.[student.id];
+      if (!entry) {
+        curStreak = 0;
+        return;
+      }
+      trackedPeriods += 1;
+      if (entry.att === 'P') presentCount += 1;
+      else if (entry.att === 'L') lateCount += 1;
+      else absentCount += 1;
+
+      const cla = Number(entry.cla) || 0;
+      const der = Number(entry.der) || 0;
+      claritySum += cla;
+      derivSum += der;
+
+      if (entry.ext === 'P' || entry.ext === 'R') exitTicketMisses += 1;
+
+      if (cla < 3) {
+        curStreak += 1;
+        if (curStreak > maxConsecutiveLowClarity) maxConsecutiveLowClarity = curStreak;
+      } else {
+        curStreak = 0;
+      }
+
+      const uStat = unitAcc.get(row.unit);
+      if (uStat) {
+        uStat.cSum += cla;
+        uStat.dSum += der;
+        uStat.count += 1;
+      }
+
+      periodPoints.push({
+        periodId: row.id,
+        label: `P${idx + 1}`,
+        unit: row.unit,
+        topic: row.topic || `Period ${idx + 1}`,
+        clarity: cla,
+        derivation: der,
+        att: entry.att,
+        ext: entry.ext,
+        mas: entry.mas,
+      });
+    });
+
+    const attendancePct = trackedPeriods > 0 ? Math.round(((presentCount + lateCount) / trackedPeriods) * 100) : 0;
+    const avgClarity = trackedPeriods > 0 ? claritySum / trackedPeriods : 0;
+    const avgDerivation = trackedPeriods > 0 ? derivSum / trackedPeriods : 0;
+
+    const riskReasons: string[] = [];
+    if (maxConsecutiveLowClarity >= 3) {
+      riskReasons.push(`${maxConsecutiveLowClarity} consecutive periods < 3/5 clarity`);
+    }
+    if (exitTicketMisses >= 2) {
+      riskReasons.push(`${exitTicketMisses} missed / re-do exit-tickets`);
+    }
+    if (trackedPeriods > 0 && avgClarity < 2.6 && maxConsecutiveLowClarity < 3) {
+      riskReasons.push(`Low avg clarity (${avgClarity.toFixed(1)}/5)`);
+    }
+    if (trackedPeriods >= 3 && attendancePct < 75) {
+      riskReasons.push(`Attendance ${attendancePct}% (< 75%)`);
+    }
+
+    const isAtRisk = riskReasons.length > 0;
+    const overallStatus: StudentInsight['overallStatus'] =
+      trackedPeriods === 0 ? 'Untracked' : isAtRisk ? 'At-Risk' : avgClarity >= 4.0 ? 'Mastered' : 'Progressing';
+
+    const unitAverages = ALL_UNITS.map((unit) => {
+      const s = unitAcc.get(unit)!;
+      return {
+        unit,
+        avgClarity: s.count > 0 ? s.cSum / s.count : 0,
+        avgDerivation: s.count > 0 ? s.dSum / s.count : 0,
+        count: s.count,
+      };
+    });
+
+    return {
+      student,
+      trackedPeriods,
+      presentCount,
+      lateCount,
+      absentCount,
+      attendancePct,
+      avgClarity,
+      avgDerivation,
+      exitTicketMisses,
+      maxConsecutiveLowClarity,
+      isAtRisk,
+      riskReasons,
+      overallStatus,
+      unitAverages,
+      periodPoints,
+    };
+  });
+
+  const trackedStudents = studentInsights.filter((s) => s.trackedPeriods > 0);
+  const classAvgClarity =
+    trackedStudents.length > 0
+      ? trackedStudents.reduce((acc, s) => acc + s.avgClarity, 0) / trackedStudents.length
+      : 0;
+  const classAvgAttendance =
+    trackedStudents.length > 0
+      ? Math.round(trackedStudents.reduce((acc, s) => acc + s.attendancePct, 0) / trackedStudents.length)
+      : 0;
+  const trackedPeriodsCount = periodInsights.filter((p) => p.trackedCount > 0).length;
+  const atRiskStudents = studentInsights.filter((s) => s.isAtRisk);
+
+  return {
+    studentInsights,
+    periodInsights,
+    weakPeriodIds,
+    weakPeriods,
+    atRiskStudents,
+    classAvgClarity,
+    classAvgAttendance,
+    trackedPeriodsCount,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Smart Unit & Weak-Topic Auto-Mapping
+// ---------------------------------------------------------------------------
+
+export interface MappedAssessmentScope {
+  unit: LessonPlanRow['unit'];
+  topic: string;
+  co: string;
+  bt: string;
+  isWeakTopic: boolean;
+  source: 'lesson_plan' | 'syllabus';
+  periodId?: string;
+}
+
+function defaultCoForUnit(unit: LessonPlanRow['unit']): string {
+  const idx = ALL_UNITS.indexOf(unit);
+  return `CO${idx >= 0 ? idx + 1 : 1}`;
+}
+
+function splitSyllabusTopics(content: string): string[] {
+  return content
+    .split(/[.;\n–—]+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 4 && s.length <= 120);
+}
+
+export function buildScopeTopics(
+  assessmentNumber: '1' | '2',
+  syllabus: SyllabusPayload,
+  lessonPlan: LessonPlanPayload,
+  weakPeriodIds: Set<string>,
+  unit3SplitCount: number,
+): MappedAssessmentScope[] {
+  const rows = (lessonPlan.rows || []).filter((r) => r.topic?.trim());
+  const byUnit = new Map<LessonPlanRow['unit'], LessonPlanRow[]>();
+  ALL_UNITS.forEach((u) => byUnit.set(u, rows.filter((r) => r.unit === u)));
+
+  const buildUnitItems = (unit: LessonPlanRow['unit'], subset?: LessonPlanRow[]): MappedAssessmentScope[] => {
+    const unitRows = subset ?? byUnit.get(unit) ?? [];
+    if (unitRows.length > 0) {
+      return unitRows.map((r) => ({
+        unit,
+        topic: r.topic.trim(),
+        co: r.coMapped?.trim() || defaultCoForUnit(unit),
+        bt: r.btLevel?.trim() || 'K2',
+        isWeakTopic: weakPeriodIds.has(r.id),
+        source: 'lesson_plan' as const,
+        periodId: r.id,
+      }));
+    }
+    const sylUnit = syllabus.units?.find((u) => u.unit === unit);
+    if (sylUnit?.content?.trim()) {
+      return splitSyllabusTopics(sylUnit.content)
+        .slice(0, 6)
+        .map((t) => ({
+          unit,
+          topic: t,
+          co: defaultCoForUnit(unit),
+          bt: assessmentNumber === '1' ? 'K2' : 'K3',
+          isWeakTopic: false,
+          source: 'syllabus' as const,
+        }));
+    }
+    if (sylUnit?.title?.trim()) {
+      return [
+        {
+          unit,
+          topic: sylUnit.title.trim(),
+          co: defaultCoForUnit(unit),
+          bt: assessmentNumber === '1' ? 'K2' : 'K3',
+          isWeakTopic: false,
+          source: 'syllabus' as const,
+        },
+      ];
+    }
+    return [
+      {
+        unit,
+        topic: `${unit} Core Concepts`,
+        co: defaultCoForUnit(unit),
+        bt: 'K2',
+        isWeakTopic: false,
+        source: 'syllabus' as const,
+      },
+    ];
+  };
+
+  const u3Rows = byUnit.get('UNIT-III') || [];
+  const safeSplit = Math.max(0, Math.min(u3Rows.length || 6, unit3SplitCount));
+
+  if (assessmentNumber === '1') {
+    const u3First = u3Rows.length > 0 ? u3Rows.slice(0, safeSplit) : [];
+    const items = [
+      ...buildUnitItems('UNIT-I'),
+      ...buildUnitItems('UNIT-II'),
+      ...(u3First.length > 0
+        ? buildUnitItems('UNIT-III', u3First)
+        : safeSplit > 0
+          ? buildUnitItems('UNIT-III').slice(0, Math.min(2, safeSplit))
+          : []),
+    ];
+    return prioritizeWeakTopics(items);
+  }
+
+  const u3Rest = u3Rows.length > 0 ? u3Rows.slice(safeSplit) : [];
+  const items = [
+    ...(u3Rest.length > 0
+      ? buildUnitItems('UNIT-III', u3Rest)
+      : buildUnitItems('UNIT-III').slice(Math.min(2, safeSplit))),
+    ...buildUnitItems('UNIT-IV'),
+    ...buildUnitItems('UNIT-V'),
+  ];
+  return prioritizeWeakTopics(items);
+}
+
+function prioritizeWeakTopics(items: MappedAssessmentScope[]): MappedAssessmentScope[] {
+  const weak = items.filter((i) => i.isWeakTopic);
+  const normal = items.filter((i) => !i.isWeakTopic);
+  return [...weak, ...normal];
+}
+
+function pickCyclical(pool: MappedAssessmentScope[], idx: number): MappedAssessmentScope {
+  if (pool.length === 0) {
+    return {
+      unit: 'UNIT-I',
+      topic: 'Core Principle',
+      co: 'CO1',
+      bt: 'K2',
+      isWeakTopic: false,
+      source: 'syllabus',
+    };
+  }
+  return pool[idx % pool.length];
+}
+
+const PART_A_TEMPLATES = [
+  { bt: 'K1', q: (t: string) => `Define ${t} and state its primary significance.` },
+  { bt: 'K2', q: (t: string) => `State the governing principle / equation associated with ${t}.` },
+  { bt: 'K1', q: (t: string) => `List any two key assumptions or limitations in ${t}.` },
+  { bt: 'K2', q: (t: string) => `Differentiate the primary parameters influencing ${t}.` },
+  { bt: 'K2', q: (t: string) => `Briefly explain the engineering application of ${t}.` },
+  { bt: 'K1', q: (t: string) => `Write the standard units and boundary conditions used in ${t}.` },
+  { bt: 'K2', q: (t: string) => `Sketch a neat schematic illustrating ${t}.` },
+  { bt: 'K2', q: (t: string) => `Mention two practical design considerations for ${t}.` },
+  { bt: 'K3', q: (t: string) => `State the procedural step sequence to evaluate ${t}.` },
+  { bt: 'K2', q: (t: string) => `Why is ${t} critical in quality or safety verification?` },
+];
+
+export function generateCiatBlueprintPaper(
+  ciatNumber: '1' | '2',
+  course: CourseBinder,
+  syllabus: SyllabusPayload,
+  lessonPlan: LessonPlanPayload,
+  weakPeriodIds: Set<string>,
+  unit3SplitCount: number,
+): PlannedCiatPaper {
+  const scope = buildScopeTopics(ciatNumber, syllabus, lessonPlan, weakPeriodIds, unit3SplitCount);
+
+  const partA: PlannedCiatPartAItem[] = Array.from({ length: 10 }, (_, idx) => {
+    const item = pickCyclical(scope, idx);
+    const tpl = PART_A_TEMPLATES[idx % PART_A_TEMPLATES.length];
+    const cleanTopic = item.topic.replace(/\.+$/, '');
+    return {
+      qNo: idx + 1,
+      unit: item.unit,
+      topic: cleanTopic,
+      co: item.co,
+      bt: tpl.bt,
+      marks: '02',
+      question: tpl.q(cleanTopic),
+      answerKey: `${cleanTopic}: Concise definition / governing relation with SI units and relevant assumptions as covered in ${item.unit} (${course.code}).`,
+      markingScheme: 'Definition / Equation: 1 Mark · Key condition / unit / sketch: 1 Mark',
+      isWeakTopic: item.isWeakTopic,
+    };
+  });
+
+  // Matches Sasurie CIAT format: Q11 (16), Q12 (16), Q13 (08) => Total Part B = 40, Part A = 20 => Total = 60
+  const bSpecs: Array<{ qNo: number; marks: string; aBt: string; bBt: string; aIdx: number; bIdx: number }> = [
+    { qNo: 11, marks: '16', aBt: 'K2', bBt: 'K3', aIdx: 0, bIdx: 1 },
+    { qNo: 12, marks: '16', aBt: 'K3', bBt: 'K4', aIdx: 2, bIdx: 3 },
+    { qNo: 13, marks: '08', aBt: 'K3', bBt: 'K3', aIdx: 4, bIdx: 5 },
+  ];
+
+  const partB: PlannedCiatPartBItem[] = bSpecs.map((spec) => {
+    const aItem = pickCyclical(scope, spec.aIdx);
+    const bItem = pickCyclical(scope, spec.bIdx);
+    const aTopic = aItem.topic.replace(/\.+$/, '');
+    const bTopic = bItem.topic.replace(/\.+$/, '');
+    const is8 = spec.marks === '08';
+
+    return {
+      qNo: spec.qNo,
+      unit: aItem.unit,
+      aTopic,
+      aCo: aItem.co,
+      aBt: spec.aBt,
+      aMarks: spec.marks,
+      aQuestion: is8
+        ? `Illustrate with a neat sketch and explain the analytical steps involved in ${aTopic}.`
+        : `Derive the governing analytical expression for ${aTopic} with a neat labeled diagram and state all assumptions.`,
+      aAnswerKey: `Step 1: Problem setup & schematic for ${aTopic}. Step 2: Governing equations & boundary conditions. Step 3: Systematic derivation/steps. Step 4: Final boxed expression and engineering interpretation.`,
+      aMarkingScheme: is8
+        ? 'Schematic: 2M · Step-by-step procedure: 4M · Verification / Remarks: 2M'
+        : 'Diagram & Assumptions: 4M · Governing Relation: 4M · Derivation Steps: 6M · Final Result: 2M',
+      aIsWeakTopic: aItem.isWeakTopic,
+      bTopic,
+      bCo: bItem.co,
+      bBt: spec.bBt,
+      bMarks: spec.marks,
+      bQuestion: is8
+        ? `Solve a structured engineering problem on ${bTopic} showing input data, formula substitution, and final units.`
+        : `Analyze and solve a step-by-step numerical / design case on ${bTopic}. Show free-body/flow diagram, governing checks, and design recommendations.`,
+      bAnswerKey: `Step 1: List given parameters with SI units for ${bTopic}. Step 2: Select governing formula & verify limits. Step 3: Intermediate numerical calculation. Step 4: Final answer with units & safety/adequacy check.`,
+      bMarkingScheme: is8
+        ? 'Given Data & Formula: 2M · Substitution & Calculation: 4M · Final Answer & Units: 2M'
+        : 'Data & Schematic: 3M · Formula & Checks: 4M · Step-by-Step Numerical Solution: 6M · Adequacy Conclusion: 3M',
+      bIsWeakTopic: bItem.isWeakTopic,
+    };
+  });
+
+  return {
+    ciatNumber,
+    partA,
+    partB,
+    showAnswerKey: true,
+    generatedAt: new Date().toISOString(),
+  };
+}
+
+export function generateAssignmentSet(
+  assignmentNumber: '1' | '2',
+  course: CourseBinder,
+  syllabus: SyllabusPayload,
+  lessonPlan: LessonPlanPayload,
+  weakPeriodIds: Set<string>,
+  unit3SplitCount: number,
+  remedialVariant: boolean,
+): PlannedAssignmentSet {
+  const scope = buildScopeTopics(assignmentNumber, syllabus, lessonPlan, weakPeriodIds, unit3SplitCount);
+  const t1 = pickCyclical(scope, 0);
+  const t2 = pickCyclical(scope, 1);
+  const t3 = pickCyclical(scope, 2);
+
+  const items: PlannedAssignmentItem[] = [
+    {
+      qNo: 1,
+      category: 'Application / Design',
+      unit: t1.unit,
+      topic: t1.topic,
+      co: t1.co,
+      bt: remedialVariant ? 'K2' : 'K3',
+      marks: '15',
+      question: remedialVariant
+        ? `[Remedial Guided Design] Using a step-by-step checklist, outline the core procedure and draw a labeled schematic for ${t1.topic} in a standard ${course.department} field scenario.`
+        : `Apply the principles of ${t1.topic} to develop a complete engineering design / workflow for a realistic ${course.department} case, specifying assumptions, constraints, and code checks.`,
+      answerKey: remedialVariant
+        ? `Worked Key: (1) Recall definitions & standard units. (2) Neat labeled sketch. (3) Sequenced 4-step procedure covering ${t1.topic}. (4) Summary check box.`
+        : `Worked Key: (1) Problem statement & boundary conditions. (2) Governing equations & codal assumptions. (3) Detailed design / layout steps for ${t1.topic}. (4) Validation against permissible limits.`,
+      markingScheme: 'Concept & Setup: 4M · Procedure / Design Steps: 7M · Diagram & Verification: 4M',
+      isWeakTopic: t1.isWeakTopic,
+      isRemedialVariant: remedialVariant,
+    },
+    {
+      qNo: 2,
+      category: 'Step-by-Step Numerical',
+      unit: t2.unit,
+      topic: t2.topic,
+      co: t2.co,
+      bt: remedialVariant ? 'K2' : 'K3',
+      marks: '15',
+      question: remedialVariant
+        ? `[Remedial Numerical Drill] Solve a guided two-step problem on ${t2.topic}: (a) Convert given values to SI units and select the formula; (b) Substitute step-by-step and verify the units of the result.`
+        : `Formulate and solve a comprehensive numerical problem on ${t2.topic}. Present given data, governing formula, intermediate calculations, sensitivity check, and final conclusion.`,
+      answerKey: remedialVariant
+        ? `Worked Key: (a) Parameter list with SI conversion & exact formula identification. (b) Clean arithmetic substitution showing intermediate value. (c) Boxed final answer with unit check.`
+        : `Worked Key: (1) Given data table. (2) Governing equation with assumptions. (3) Full numerical steps with intermediate values. (4) Sensitivity / sanity check & final conclusion.`,
+      markingScheme: 'Given Data & Formula: 4M · Intermediate Calculations: 7M · Final Result & Units: 4M',
+      isWeakTopic: t2.isWeakTopic,
+      isRemedialVariant: remedialVariant,
+    },
+    {
+      qNo: 3,
+      category: 'Conceptual / Case',
+      unit: t3.unit,
+      topic: t3.topic,
+      co: t3.co,
+      bt: remedialVariant ? 'K2' : 'K4',
+      marks: '10',
+      question: remedialVariant
+        ? `[Remedial Concept Check] Prepare a concise comparison table and key takeaways explaining common errors encountered while studying ${t3.topic}.`
+        : `Critically evaluate a real-world engineering failure or optimization case involving ${t3.topic}. Recommend corrective measures grounded in ${course.code} theory.`,
+      answerKey: remedialVariant
+        ? `Worked Key: Key definitions, visual summary/table of ${t3.topic}, list of 3 common mistakes with corrections, and 2 short self-check answers.`
+        : `Worked Key: Case background & root-cause analysis tied to ${t3.topic}, technical trade-offs, and justified engineering recommendations.`,
+      markingScheme: 'Key Analysis: 4M · Justification / Corrections: 4M · Presentation & Summary: 2M',
+      isWeakTopic: t3.isWeakTopic,
+      isRemedialVariant: remedialVariant,
+    },
+  ];
+
+  return {
+    assignmentNumber,
+    remedialVariant,
+    showAnswerKey: true,
+    items,
+    generatedAt: new Date().toISOString(),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Conversion Helpers → Existing Sasurie Binder Templates (10, 11, 13, 14, 15, 17)
+// ---------------------------------------------------------------------------
+
+export function plannedCiatToQpPayload(paper: PlannedCiatPaper, existing: CiatQpPayload): CiatQpPayload {
+  return {
+    ...existing,
+    ciatNumber: paper.ciatNumber,
+    maxMarks: '60',
+    sectionA: paper.partA.map((q) => ({
+      qNo: q.qNo,
+      question: q.question,
+      marks: q.marks,
+      bt: q.bt,
+      co: q.co,
+    })),
+    sectionB: paper.partB.map((q) => ({
+      qNo: q.qNo,
+      aQuestion: q.aQuestion,
+      aMarks: q.aMarks,
+      aBt: q.aBt,
+      aCo: q.aCo,
+      bQuestion: q.bQuestion,
+      bMarks: q.bMarks,
+      bBt: q.bBt,
+      bCo: q.bCo,
+    })),
+  };
+}
+
+export function plannedCiatToAnswerKeyPayload(paper: PlannedCiatPaper): AnswerKeyPayload {
+  const lines: string[] = [];
+  lines.push(`PART A — ANSWER KEY & MARKING SCHEME (10 × 2 = 20 Marks)`);
+  lines.push('');
+  paper.partA.forEach((q) => {
+    lines.push(`${q.qNo}. [${q.unit} | ${q.co} | ${q.bt}${q.isWeakTopic ? ' | Weak Topic' : ''}] ${q.answerKey}`);
+    lines.push(`   Marking Scheme: ${q.markingScheme}`);
+  });
+  lines.push('');
+  lines.push(`PART B — ANSWER KEY & MARKING SCHEME (40 Marks)`);
+  lines.push('');
+  paper.partB.forEach((q) => {
+    lines.push(`${q.qNo}(a). [${q.unit} | ${q.aCo} | ${q.aBt} | ${q.aMarks}M] ${q.aAnswerKey}`);
+    lines.push(`       Marking Scheme: ${q.aMarkingScheme}`);
+    lines.push(`${q.qNo}(b). [${q.unit} | ${q.bCo} | ${q.bBt} | ${q.bMarks}M] ${q.bAnswerKey}`);
+    lines.push(`       Marking Scheme: ${q.bMarkingScheme}`);
+    lines.push('');
+  });
+  return {
+    title: `CIAT-${paper.ciatNumber} ANSWER KEY`,
+    content: lines.join('\n').trim(),
+    notes: 'Blueprint-aligned key auto-synced from Syllabus & Lesson Plan Assessment Planner.',
+  };
+}
+
+export function plannedAssignmentToQpPayload(
+  set: PlannedAssignmentSet,
+  existing: AssignmentQpPayload,
+): AssignmentQpPayload {
+  return {
+    ...existing,
+    maxMarks: '40',
+    questions: set.items.map((item) => ({
+      qNo: item.qNo,
+      question: `[${item.category} · ${item.marks} Marks] ${item.question}`,
+      co: item.co,
+      blLevel: item.bt,
+    })),
+  };
+}
+
+export function plannedAssignmentToAnswerKeyPayload(set: PlannedAssignmentSet): AnswerKeyPayload {
+  const lines: string[] = [];
+  lines.push(
+    `ASSIGNMENT ${set.assignmentNumber} WORKED ANSWER KEY${set.remedialVariant ? ' (REMEDIAL VARIANT)' : ''}`,
+  );
+  lines.push('');
+  set.items.forEach((item) => {
+    lines.push(
+      `Q${item.qNo}. [${item.category} | ${item.unit} | ${item.co} | ${item.bt} | ${item.marks}M${
+        item.isWeakTopic ? ' | Weak Topic' : ''
+      }]`,
+    );
+    lines.push(`Answer: ${item.answerKey}`);
+    lines.push(`Marking Scheme: ${item.markingScheme}`);
+    lines.push('');
+  });
+  return {
+    title: `ASSIGNMENT ${set.assignmentNumber} ANSWER KEY`,
+    content: lines.join('\n').trim(),
+    notes: set.remedialVariant
+      ? 'Includes targeted remedial practice guidance for At-Risk / Slow Learners.'
+      : 'Synced from Assessment Planner.',
+  };
+}
+
+export function buildRemedialFromWeakTopics(
+  analytics: CourseMonitorAnalytics,
+  existing: RemedialMeasuresPayload,
+): RemedialMeasuresPayload {
+  const weakList = analytics.weakPeriods
+    .slice(0, 6)
+    .map((p) => `${p.row.unit}: ${p.row.topic || `P${p.index + 1}`} (${p.avgClarity.toFixed(1)}/5)`)
+    .join('; ');
+  const atRiskCount = analytics.atRiskStudents.length;
+  const totalCount = Math.max(1, analytics.studentInsights.length);
+  const pct = `${Math.round((atRiskCount / totalCount) * 100)}%`;
+
+  const actionText = weakList
+    ? `Targeted revision & tutorial coaching on weak topics — ${weakList}. Daily exit-ticket re-check + guided numerical drill sheets assigned to ${atRiskCount} flagged student(s).`
+    : `Small-group remedial coaching, worked problem bank, and doubt-clearing clinic arranged for ${atRiskCount} flagged student(s).`;
+
+  const baseRows = existing.rows && existing.rows.length > 0 ? existing.rows : [];
+  const nextRows = baseRows.map((r) => {
+    if (/optional|re-?test/i.test(r.testName)) {
+      return {
+        ...r,
+        failurePercent: r.failurePercent || pct,
+        remedialMeasures: actionText,
+        hodRemarks: r.hodRemarks || 'Verify improvement after retest.',
+      };
+    }
+    return r;
+  });
+
+  if (!nextRows.some((r) => /optional|re-?test/i.test(r.testName))) {
+    nextRows.push({
+      testName: 'Optional / Re-test',
+      failurePercent: pct,
+      remedialMeasures: actionText,
+      hodRemarks: 'Verify improvement after retest.',
+    });
+  }
+
+  return { rows: nextRows };
+}
+
+export function buildSubmissionSummary(
+  students: StudentRecord[],
+  planner: AssessmentPlannerData,
+): { a1Done: number; a2Done: number; avgA1: number; avgA2: number } {
+  let a1Done = 0;
+  let a2Done = 0;
+  let a1Sum = 0;
+  let a2Sum = 0;
+  let a1Count = 0;
+  let a2Count = 0;
+  students.forEach((s) => {
+    const rec = planner.submissions?.[s.id];
+    if (!rec) return;
+    if (rec.assignment1Submitted) {
+      a1Done += 1;
+      a1Sum += Number(rec.assignment1Mark) || 0;
+      a1Count += 1;
+    }
+    if (rec.assignment2Submitted) {
+      a2Done += 1;
+      a2Sum += Number(rec.assignment2Mark) || 0;
+      a2Count += 1;
+    }
+  });
+  return {
+    a1Done,
+    a2Done,
+    avgA1: a1Count > 0 ? a1Sum / a1Count : 0,
+    avgA2: a2Count > 0 ? a2Sum / a2Count : 0,
+  };
+}

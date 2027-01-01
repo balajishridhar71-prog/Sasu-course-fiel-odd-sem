@@ -23,6 +23,7 @@ import {
 } from '../types/iqac';
 import { detectUnitMarker } from '../lib/tablePaste';
 import { BulkEntryButton, SectionBulkEntryModal } from './SectionBulkEntryModal';
+export { AssessmentPlannerPanel } from './AssessmentPlannerPanel';
 
 function calcWeightedAvg(row: FeedbackRatingRow): string {
   const e = Number(row.excellent) || 0;

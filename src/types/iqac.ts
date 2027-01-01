@@ -199,6 +199,8 @@ export interface TocMeta {
   itemNotes?: Record<string, string>;
   templateConfig?: TemplateConfig;
   signatures?: DigitalSignaturesMap;
+  studentMonitor?: StudentMonitorData;
+  assessmentPlanner?: AssessmentPlannerData;
 }
 
 export interface CourseBinder {
@@ -927,3 +929,188 @@ export function formatIsoToDmy(iso?: string): string {
   const [y, m, d] = iso.split('-');
   return `${d}.${m}.${y}`;
 }
+
+// ---------------------------------------------------------------------------
+// Student Monitoring & Understanding Tracker (Synced to Section 2 & Section 5)
+// ---------------------------------------------------------------------------
+
+export type AttendanceStatus = 'P' | 'L' | 'A'; // Present / Late / Absent
+export type RecallLevel = 'S' | 'B' | 'W'; // Strong / Brush-Up / Weak
+export type AttentionLevel = 'A' | 'P' | 'D'; // Active / Passive / Distracted
+export type NumericalReadiness = 'I' | 'G' | 'S'; // Independent / Guided / Struggling
+export type DoubtLevel = 'H' | 'M' | 'N'; // High / Moderate / None
+export type NotesAccuracy = 'C' | 'P' | 'I'; // Complete / Partial / Incomplete
+export type ExitTicketStatus = 'D' | 'P' | 'R'; // Done / Pending / Re-do
+export type TutorialAbility = 'D' | 'V' | 'N'; // Demonstrated / Developing / Needs Support
+export type MasteryStatus = 'M' | 'P' | 'A'; // Mastered / Progressing / At-Risk
+export type UnderstandingScore = 1 | 2 | 3 | 4 | 5;
+
+export interface StudentPeriodEntry {
+  att: AttendanceStatus; // 1. Attendance & Punctuality
+  rec: RecallLevel; // 2. Prerequisite Concept Recall
+  foc: AttentionLevel; // 3. Classroom Attention & Focus
+  cla: UnderstandingScore; // 4. Conceptual Clarity — Core Theory (1–5)
+  der: UnderstandingScore; // 5. Derivation / Analytical Step Comprehension (1–5)
+  num: NumericalReadiness; // 6. Numerical Problem-Solving Readiness
+  dbt: DoubtLevel; // 7. In-Class Doubt Asking & Interaction
+  nts: NotesAccuracy; // 8. Note-Taking & Engineering Sketch/Diagram Accuracy
+  ext: ExitTicketStatus; // 9. Daily Micro-Task / Exit-Ticket Completion
+  tut: TutorialAbility; // 10. Tutorial / Peer Application Ability
+  mas: MasteryStatus; // 11. Overall Topic Mastery Status
+  note?: string; // 12. Faculty Observation Note
+}
+
+export interface RemedialActionLog {
+  id: string;
+  date: string;
+  topic: string;
+  action: string;
+  outcome: string;
+}
+
+export interface StudentMonitorData {
+  /** Keyed by `${lessonRowId}` -> `${studentId}` -> compact 12-parameter entry */
+  records: Record<string, Record<string, StudentPeriodEntry>>;
+  /** Keyed by `${studentId}` -> dated remedial action notes */
+  remedialLogs: Record<string, RemedialActionLog[]>;
+  /** Keyed by `${studentId}` -> optional manual CIAT/assignment snapshot marks */
+  marksOverlay?: Record<
+    string,
+    { ciat1?: number | ''; ciat2?: number | ''; assignment1?: number | ''; assignment2?: number | '' }
+  >;
+  updatedAt?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Syllabus & Lesson-Plan Assessment Planner (Sections 4, 5, 10–15 & 17)
+// ---------------------------------------------------------------------------
+
+export interface PlannedCiatPartAItem {
+  qNo: number;
+  unit: LessonPlanRow['unit'];
+  topic: string;
+  co: string;
+  bt: string;
+  marks: string;
+  question: string;
+  answerKey: string;
+  markingScheme: string;
+  isWeakTopic: boolean;
+}
+
+export interface PlannedCiatPartBItem {
+  qNo: number;
+  unit: LessonPlanRow['unit'];
+  aTopic: string;
+  aCo: string;
+  aBt: string;
+  aMarks: string;
+  aQuestion: string;
+  aAnswerKey: string;
+  aMarkingScheme: string;
+  aIsWeakTopic: boolean;
+  bTopic: string;
+  bCo: string;
+  bBt: string;
+  bMarks: string;
+  bQuestion: string;
+  bAnswerKey: string;
+  bMarkingScheme: string;
+  bIsWeakTopic: boolean;
+}
+
+export interface PlannedCiatPaper {
+  ciatNumber: '1' | '2';
+  partA: PlannedCiatPartAItem[];
+  partB: PlannedCiatPartBItem[];
+  showAnswerKey: boolean;
+  generatedAt: string;
+}
+
+export type AssignmentCategory = 'Application / Design' | 'Step-by-Step Numerical' | 'Conceptual / Case';
+
+export interface PlannedAssignmentItem {
+  qNo: number;
+  category: AssignmentCategory;
+  unit: LessonPlanRow['unit'];
+  topic: string;
+  co: string;
+  bt: string;
+  marks: string;
+  question: string;
+  answerKey: string;
+  markingScheme: string;
+  isWeakTopic: boolean;
+  isRemedialVariant: boolean;
+}
+
+export interface AssignmentSubmissionRecord {
+  assignment1Submitted: boolean;
+  assignment1Mark: number;
+  assignment2Submitted: boolean;
+  assignment2Mark: number;
+  remarks: string;
+}
+
+export interface PlannedAssignmentSet {
+  assignmentNumber: '1' | '2';
+  remedialVariant: boolean;
+  showAnswerKey: boolean;
+  items: PlannedAssignmentItem[];
+  generatedAt: string;
+}
+
+export interface AssessmentPlannerData {
+  /** Number of Unit-III Lesson Plan periods assigned to CIAT-1 & Assignment-1 (remainder go to CIAT-2 & Assignment-2) */
+  unit3SplitCount: number;
+  ciat1: PlannedCiatPaper | null;
+  ciat2: PlannedCiatPaper | null;
+  assignment1: PlannedAssignmentSet | null;
+  assignment2: PlannedAssignmentSet | null;
+  /** Keyed by `${studentId}` */
+  submissions: Record<string, AssignmentSubmissionRecord>;
+  updatedAt?: string;
+}
+
+export type ExtraExportReportId = 'student_understanding_summary' | 'assessment_matrix';
+
+export function createDefaultStudentPeriodEntry(): StudentPeriodEntry {
+  return {
+    att: 'P',
+    rec: 'S',
+    foc: 'A',
+    cla: 4,
+    der: 4,
+    num: 'I',
+    dbt: 'M',
+    nts: 'C',
+    ext: 'D',
+    tut: 'D',
+    mas: 'M',
+  };
+}
+
+export function createDefaultStudentMonitor(existing?: StudentMonitorData | null): StudentMonitorData {
+  return {
+    records: existing?.records && typeof existing.records === 'object' ? existing.records : {},
+    remedialLogs: existing?.remedialLogs && typeof existing.remedialLogs === 'object' ? existing.remedialLogs : {},
+    marksOverlay: existing?.marksOverlay && typeof existing.marksOverlay === 'object' ? existing.marksOverlay : {},
+    updatedAt: existing?.updatedAt || '',
+  };
+}
+
+export function createDefaultAssessmentPlanner(existing?: AssessmentPlannerData | null): AssessmentPlannerData {
+  return {
+    unit3SplitCount:
+      typeof existing?.unit3SplitCount === 'number' && existing.unit3SplitCount >= 0
+        ? Math.round(existing.unit3SplitCount)
+        : 3,
+    ciat1: existing?.ciat1 || null,
+    ciat2: existing?.ciat2 || null,
+    assignment1: existing?.assignment1 || null,
+    assignment2: existing?.assignment2 || null,
+    submissions: existing?.submissions && typeof existing.submissions === 'object' ? existing.submissions : {},
+    updatedAt: existing?.updatedAt || '',
+  };
+}
+

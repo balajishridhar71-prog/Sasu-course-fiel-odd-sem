@@ -734,3 +734,12 @@ export async function downloadContainerAsWord(
   }, 1500);
   return true;
 }
+
+export function downloadMonitorSummaryWord(container: HTMLElement | null, courseCode: string): Promise<boolean> {
+  return downloadContainerAsWord(container, `${courseCode}_Student_Understanding_Summary`, 'landscape');
+}
+
+export function downloadAssessmentMatrixWord(container: HTMLElement | null, courseCode: string): Promise<boolean> {
+  return downloadContainerAsWord(container, `${courseCode}_Assessment_Blueprint_Matrix`, 'portrait');
+}
+

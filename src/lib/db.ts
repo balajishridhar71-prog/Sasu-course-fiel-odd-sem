@@ -304,6 +304,63 @@ export async function updateCourseTocMeta(courseId: string, tocMeta: CourseBinde
   }
 }
 
+export async function saveStudentMonitorData(
+  courseId: string,
+  currentTocMeta: CourseBinder['tocMeta'],
+  studentMonitor: NonNullable<CourseBinder['tocMeta']['studentMonitor']>,
+): Promise<CourseBinder['tocMeta']> {
+  const nextMeta: CourseBinder['tocMeta'] = {
+    ...currentTocMeta,
+    studentMonitor: {
+      ...studentMonitor,
+      updatedAt: new Date().toISOString(),
+    },
+  };
+  await updateCourseTocMeta(courseId, nextMeta);
+  return nextMeta;
+}
+
+export async function saveAssessmentPlannerData(
+  courseId: string,
+  currentTocMeta: CourseBinder['tocMeta'],
+  assessmentPlanner: NonNullable<CourseBinder['tocMeta']['assessmentPlanner']>,
+): Promise<CourseBinder['tocMeta']> {
+  const nextMeta: CourseBinder['tocMeta'] = {
+    ...currentTocMeta,
+    assessmentPlanner: {
+      ...assessmentPlanner,
+      updatedAt: new Date().toISOString(),
+    },
+  };
+  await updateCourseTocMeta(courseId, nextMeta);
+  return nextMeta;
+}
+
+export async function bulkUpdateStudentsSlowLearnerFlags(
+  courseId: string,
+  updates: Array<{ studentId: string; isSlowLearner: boolean; retestAttended: boolean; remarks?: string }>,
+): Promise<void> {
+  if (updates.length === 0) return;
+  const path = `courses/${courseId}/students`;
+  const batch = writeBatch(db);
+  updates.slice(0, 120).forEach((u) => {
+    const patch: Record<string, unknown> = {
+      isSlowLearner: Boolean(u.isSlowLearner),
+      retestAttended: Boolean(u.retestAttended),
+      updatedAt: serverTimestamp(),
+    };
+    if (u.remarks !== undefined) {
+      patch.remarks = clip(u.remarks, 200);
+    }
+    batch.update(doc(db, 'courses', courseId, 'students', u.studentId), patch);
+  });
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
 export async function deleteCourseBinder(courseId: string): Promise<void> {
   const path = `courses/${courseId}`;
   try {

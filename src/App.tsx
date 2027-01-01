@@ -1,12 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
+  Activity,
   AlertTriangle,
   BookOpen,
   CalendarClock,
   CalendarDays,
   Check,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
+  ClipboardList,
   Eye,
   FileDown,
   FileStack,
@@ -29,6 +33,7 @@ import {
 } from 'lucide-react';
 import {
   type AllYearAcademicCalendar,
+  type AssessmentPlannerData,
   BINDER_SECTIONS,
   type AnswerKeyPayload,
   type AssignmentQpPayload,
@@ -40,6 +45,7 @@ import {
   type CourseFeedbackPayload,
   createDefaultAllYearCalendar,
   createDefaultAnswerKey,
+  createDefaultAssessmentPlanner,
   createDefaultAssignmentQp,
   createDefaultCiatQp,
   createDefaultCommitteeMinutes,
@@ -49,20 +55,25 @@ import {
   createDefaultLessonPlan,
   createDefaultRemedialMeasures,
   createDefaultRetestSlowLearners,
+  createDefaultStudentMonitor,
   createDefaultSyllabus,
   createDefaultTemplateConfig,
   createDefaultTocMeta,
   type DigitalSignaturesMap,
   type DocType,
+  type ExtraExportReportId,
   type FacultyFeedbackPayload,
   type FacultyProfile,
   type FacultyTimetable,
   type IndexOnlySectionId,
   type LectureNotesPayload,
   type LessonPlanPayload,
+  type PlannedAssignmentSet,
+  type PlannedCiatPaper,
   type RemedialMeasuresPayload,
   resolveAcademicYearKey,
   type RetestSlowLearnersPayload,
+  type StudentMonitorData,
   type StudentRecord,
   type SyllabusPayload,
   type TemplateConfig,
@@ -71,6 +82,7 @@ import {
 import {
   addStudent,
   bulkAddStudents,
+  bulkUpdateStudentsSlowLearnerFlags,
   createCourseBinder,
   deleteCourseBinder,
   deleteStudent,
@@ -79,8 +91,10 @@ import {
   listCourses,
   listStudents,
   listTimetables,
+  saveAssessmentPlannerData,
   saveCourseDocument,
   saveFacultyProfile,
+  saveStudentMonitorData,
   saveTimetable,
   syncCoursesFromTimetable,
   updateCourseDetails,
@@ -108,6 +122,7 @@ import { clearGuestToken, type GuestSession } from './lib/guestAuth';
 import {
   addGuestStudent,
   bulkAddGuestStudents,
+  bulkUpdateGuestStudentsSlowLearnerFlags,
   createGuestCourseBinder,
   deleteGuestCourseBinder,
   deleteGuestStudent,
@@ -116,8 +131,10 @@ import {
   listGuestCourseDocuments,
   listGuestCourses,
   listGuestStudents,
+  saveGuestAssessmentPlannerData,
   saveGuestCourseDocument,
   saveGuestProfile,
+  saveGuestStudentMonitorData,
   saveGuestTimetable,
   syncGuestCoursesFromTimetable,
   updateGuestCourseDetails,
@@ -125,8 +142,24 @@ import {
   updateGuestStudentAssessment,
   updateGuestStudentProfile,
 } from './lib/guestStore';
-import { downloadContainerAsWord } from './lib/exportWord';
-import { downloadContainerAsPdf } from './lib/exportPdf';
+import {
+  downloadAssessmentMatrixWord,
+  downloadContainerAsWord,
+  downloadMonitorSummaryWord,
+} from './lib/exportWord';
+import {
+  downloadAssessmentMatrixPdf,
+  downloadContainerAsPdf,
+  downloadMonitorSummaryPdf,
+} from './lib/exportPdf';
+import {
+  buildRemedialFromWeakTopics,
+  computeMonitorAnalytics,
+  plannedAssignmentToAnswerKeyPayload,
+  plannedAssignmentToQpPayload,
+  plannedCiatToAnswerKeyPayload,
+  plannedCiatToQpPayload,
+} from './lib/studentAnalytics';
 import { triggerPrintWithOrientation } from './lib/print';
 import { LESSON_UNITS, type LessonUnit } from './lib/tablePaste';
 import { getCourseWeeklySlots } from './lib/scheduler';
@@ -141,6 +174,7 @@ import { TimetableView } from './components/TimetableView';
 import { LessonPlanEditor } from './components/LessonPlanEditor';
 import {
   AnswerKeyEditor,
+  AssessmentPlannerPanel,
   AssignmentEvalEditor,
   AssignmentQpEditor,
   CiatQpEditor,
@@ -153,6 +187,7 @@ import {
   SyllabusEditor,
   TocEditor,
 } from './components/CourseBinderEditors';
+import { StudentMonitorView } from './components/StudentMonitorView';
 import {
   AnswerKeyPrintSheet,
   AssignmentEvalPrintSheet,
@@ -171,6 +206,10 @@ import {
   TimetablePrintSheet,
   TocPrintSheet,
 } from './components/print/PrintSheets';
+import {
+  AssessmentMatrixPrintSheet,
+  StudentUnderstandingSummaryPrintSheet,
+} from './components/print/MonitorPrintSheets';
 import { IqacConfigProvider } from './context/IqacConfigContext';
 import { AcademicCalendarView } from './components/AcademicCalendarView';
 import { BatchPrintModal } from './components/BatchPrintModal';
@@ -280,7 +319,7 @@ function CourseFileApp() {
   const [courses, setCourses] = useState<CourseBinder[]>([]);
   const [loadingWorkspace, setLoadingWorkspace] = useState(false);
 
-  const [activeView, setActiveView] = useState<'timetable' | 'calendar' | 'binder'>('timetable');
+  const [activeView, setActiveView] = useState<'timetable' | 'calendar' | 'binder' | 'monitor'>('timetable');
   const [selectedCourseId, setSelectedCourseId] = useState<string>('');
   const [activeSection, setActiveSection] = useState<BinderSectionId>('toc');
   const [previewMode, setPreviewMode] = useState(false);
@@ -316,6 +355,10 @@ function CourseFileApp() {
   const [batchPrintOpen, setBatchPrintOpen] = useState(false);
   const [batchPrintIds, setBatchPrintIds] = useState<BinderSectionId[] | null>(null);
   const [batchWordIds, setBatchWordIds] = useState<BinderSectionId[] | null>(null);
+  const [batchExtraReports, setBatchExtraReports] = useState<ExtraExportReportId[]>([]);
+  const [savingMonitor, setSavingMonitor] = useState(false);
+  const [savingPlanner, setSavingPlanner] = useState(false);
+  const [plannerExpanded, setPlannerExpanded] = useState(false);
   const [exportingWord, setExportingWord] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [newCourseModalOpen, setNewCourseModalOpen] = useState(false);
@@ -331,6 +374,8 @@ function CourseFileApp() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const activeExportRef = useRef<HTMLDivElement | null>(null);
   const batchWordRef = useRef<HTMLDivElement | null>(null);
+  const monitorSummaryRef = useRef<HTMLDivElement | null>(null);
+  const assessmentMatrixRef = useRef<HTMLDivElement | null>(null);
 
   const toast = useCallback((message: string, tone: 'success' | 'error' | 'info' = 'info') => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
@@ -1076,6 +1121,228 @@ function CourseFileApp() {
     }
   };
 
+  const activeMonitorData = useMemo<StudentMonitorData>(
+    () => createDefaultStudentMonitor(activeCourse?.tocMeta?.studentMonitor),
+    [activeCourse?.tocMeta?.studentMonitor],
+  );
+
+  const activePlannerData = useMemo<AssessmentPlannerData>(
+    () => createDefaultAssessmentPlanner(activeCourse?.tocMeta?.assessmentPlanner),
+    [activeCourse?.tocMeta?.assessmentPlanner],
+  );
+
+  const handleMonitorChange = (next: StudentMonitorData) => {
+    if (!activeCourse) return;
+    const nextMeta = { ...activeCourse.tocMeta, studentMonitor: next };
+    setCourses((prev) => prev.map((c) => (c.id === activeCourse.id ? { ...c, tocMeta: nextMeta } : c)));
+  };
+
+  const handleSaveMonitor = async (override?: StudentMonitorData) => {
+    if (!activeCourse) return;
+    setSavingMonitor(true);
+    try {
+      const payload = override || createDefaultStudentMonitor(activeCourse.tocMeta?.studentMonitor);
+      const savedMeta =
+        isGuest && localUid
+          ? saveGuestStudentMonitorData(localUid, activeCourse.id, activeCourse.tocMeta, payload)
+          : await saveStudentMonitorData(activeCourse.id, activeCourse.tocMeta, payload);
+      setCourses((prev) => prev.map((c) => (c.id === activeCourse.id ? { ...c, tocMeta: savedMeta } : c)));
+      toast('Student Understanding Monitor saved.', 'success');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Failed to save Student Monitor.', 'error');
+    } finally {
+      setSavingMonitor(false);
+    }
+  };
+
+  const handlePlannerChange = (next: AssessmentPlannerData) => {
+    if (!activeCourse) return;
+    const nextMeta = { ...activeCourse.tocMeta, assessmentPlanner: next };
+    setCourses((prev) => prev.map((c) => (c.id === activeCourse.id ? { ...c, tocMeta: nextMeta } : c)));
+  };
+
+  const handleSavePlanner = async (override?: AssessmentPlannerData) => {
+    if (!activeCourse) return;
+    setSavingPlanner(true);
+    try {
+      const payload = override || createDefaultAssessmentPlanner(activeCourse.tocMeta?.assessmentPlanner);
+      const savedMeta =
+        isGuest && localUid
+          ? saveGuestAssessmentPlannerData(localUid, activeCourse.id, activeCourse.tocMeta, payload)
+          : await saveAssessmentPlannerData(activeCourse.id, activeCourse.tocMeta, payload);
+      setCourses((prev) => prev.map((c) => (c.id === activeCourse.id ? { ...c, tocMeta: savedMeta } : c)));
+      toast('Assessment Planner saved.', 'success');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Failed to save Assessment Planner.', 'error');
+    } finally {
+      setSavingPlanner(false);
+    }
+  };
+
+  const persistSingleDocDirect = async (docType: DocType, payload: Record<string, unknown>) => {
+    if (!activeCourse) return;
+    setDocPayload(docType, payload);
+    if (isGuest && localUid) {
+      saveGuestCourseDocument(localUid, activeCourse.id, docType, payload);
+    } else {
+      await saveCourseDocument(activeCourse.id, docType, payload, persistedDocKeys.has(docType));
+    }
+    setPersistedDocKeys((prev) => new Set(prev).add(docType));
+    setDirtyDocs((prev) => {
+      const next = new Set(prev);
+      next.delete(docType);
+      return next;
+    });
+  };
+
+  const handleSyncAtRiskToRetest = async (flaggedStudentIds: string[], weakTopicSummary: string) => {
+    if (!activeCourse) return;
+    const flaggedSet = new Set(flaggedStudentIds);
+    const updates = students
+      .filter((s) => flaggedSet.has(s.id))
+      .map((s) => ({
+        studentId: s.id,
+        isSlowLearner: true,
+        retestAttended: true,
+        remarks: s.remarks || (weakTopicSummary ? `Needs coaching: ${weakTopicSummary.slice(0, 140)}` : 'Flagged by Student Monitor'),
+      }));
+    if (updates.length === 0) {
+      toast('No students currently flagged as At-Risk.', 'info');
+      return;
+    }
+    try {
+      if (isGuest && localUid) {
+        bulkUpdateGuestStudentsSlowLearnerFlags(localUid, activeCourse.id, updates);
+      } else {
+        await bulkUpdateStudentsSlowLearnerFlags(activeCourse.id, updates);
+      }
+      const updateMap = new Map(updates.map((u) => [u.studentId, u]));
+      setStudents((prev) =>
+        prev.map((s) => {
+          const u = updateMap.get(s.id);
+          return u ? { ...s, isSlowLearner: true, retestAttended: true, remarks: u.remarks ?? s.remarks } : s;
+        }),
+      );
+      toast(`Synced ${updates.length} At-Risk student(s) to Section 10 (Retest & Slow Learners).`, 'success');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Failed to sync At-Risk students.', 'error');
+    }
+  };
+
+  const handlePushCiatToBinder = async (paper: PlannedCiatPaper) => {
+    if (!activeCourse) return;
+    const qpDoc: DocType = paper.ciatNumber === '1' ? 'ciat_qp_1' : 'ciat_qp_2';
+    const akDoc: DocType = paper.ciatNumber === '1' ? 'ciat_answer_key_1' : 'ciat_answer_key_2';
+    const existingQp = getDocPayload<CiatQpPayload>(qpDoc);
+    const nextQp = plannedCiatToQpPayload(paper, existingQp);
+    const nextAk = plannedCiatToAnswerKeyPayload(paper);
+    try {
+      await persistSingleDocDirect(qpDoc, nextQp as unknown as Record<string, unknown>);
+      await persistSingleDocDirect(akDoc, nextAk as unknown as Record<string, unknown>);
+      toast(`Pushed CIAT-${paper.ciatNumber} Question Paper (Sec. 15) & Answer Key (Sec. 14).`, 'success');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Failed to push CIAT paper to binder.', 'error');
+    }
+  };
+
+  const handlePushAssignmentToBinder = async (set: PlannedAssignmentSet) => {
+    if (!activeCourse) return;
+    const existingQp = getDocPayload<AssignmentQpPayload>('assignment_qp');
+    const nextQp = plannedAssignmentToQpPayload(set, existingQp);
+    const nextAk = plannedAssignmentToAnswerKeyPayload(set);
+    try {
+      await persistSingleDocDirect('assignment_qp', nextQp as unknown as Record<string, unknown>);
+      await persistSingleDocDirect('assignment_answer_key', nextAk as unknown as Record<string, unknown>);
+      // Sync assignment submission marks into Section 12 student rubric scores where provided
+      const subs = activePlannerData.submissions || {};
+      const markKey = set.assignmentNumber === '1' ? 'assignment1Mark' : 'assignment2Mark';
+      const subKey = set.assignmentNumber === '1' ? 'assignment1Submitted' : 'assignment2Submitted';
+      const nextStudents = [...students];
+      for (let i = 0; i < nextStudents.length; i++) {
+        const s = nextStudents[i];
+        const rec = subs[s.id];
+        if (!rec || !rec[subKey]) continue;
+        const total = Math.max(0, Math.min(40, Number(rec[markKey]) || 0));
+        const content = Math.round(total * 0.5);
+        const presentation = Math.round(total * 0.25);
+        const timeliness = Math.max(0, Math.min(10, total - content - presentation));
+        const updatedStu: StudentRecord = {
+          ...s,
+          assignmentContent: content,
+          assignmentPresentation: presentation,
+          assignmentTimeliness: timeliness,
+          remarks: rec.remarks || s.remarks,
+        };
+        if (isGuest && localUid) {
+          updateGuestStudentAssessment(localUid, activeCourse.id, s.id, updatedStu);
+        } else {
+          await updateStudentAssessment(activeCourse.id, s.id, updatedStu);
+        }
+        nextStudents[i] = updatedStu;
+      }
+      setStudents(nextStudents);
+      toast(`Synced Assignment ${set.assignmentNumber} to Sections 11 (QP), 12 (Eval Sheet) & 13 (Answer Key).`, 'success');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Failed to sync Assignment to binder.', 'error');
+    }
+  };
+
+  const handleGenerateRetestAndRemedial = async () => {
+    if (!activeCourse) return;
+    const lp = getDocPayload<LessonPlanPayload>('lesson_plan');
+    const analytics = computeMonitorAnalytics(students, lp, activeMonitorData);
+    const flaggedIds = analytics.atRiskStudents.map((s) => s.student.id);
+    const weakSummary = analytics.weakPeriods
+      .slice(0, 6)
+      .map((p) => `${p.row.unit}: ${p.row.topic || `P${p.index + 1}`}`)
+      .join('; ');
+    try {
+      if (flaggedIds.length > 0) {
+        await handleSyncAtRiskToRetest(flaggedIds, weakSummary);
+      }
+      const existingRetest = getDocPayload<RetestSlowLearnersPayload>('retest_slow_learners');
+      const nextRetest: RetestSlowLearnersPayload = {
+        ...existingRetest,
+        retestTitle: existingRetest.retestTitle || 'CONTINUOUS INTERNAL ASSESSMENT RETEST',
+      };
+      await persistSingleDocDirect('retest_slow_learners', nextRetest as unknown as Record<string, unknown>);
+      const existingRem = getDocPayload<RemedialMeasuresPayload>('remedial_measures');
+      const nextRem = buildRemedialFromWeakTopics(analytics, existingRem);
+      await persistSingleDocDirect('remedial_measures', nextRem as unknown as Record<string, unknown>);
+      toast('Generated Retest (Sec. 10) & Remedial Measures (Sec. 17) from weak topics.', 'success');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Failed to generate Retest & Remedial plan.', 'error');
+    }
+  };
+
+  const handleExportMonitorSummaryPdf = () => {
+    if (!activeCourse) return;
+    void downloadMonitorSummaryPdf(monitorSummaryRef.current, activeCourse.code).then((ok) => {
+      if (ok) toast('Downloaded Student Understanding Summary PDF.', 'success');
+    });
+  };
+
+  const handleExportMonitorSummaryWord = () => {
+    if (!activeCourse) return;
+    void downloadMonitorSummaryWord(monitorSummaryRef.current, activeCourse.code).then((ok) => {
+      if (ok) toast('Downloaded Student Understanding Summary (.docx).', 'success');
+    });
+  };
+
+  const handleExportAssessmentMatrixPdf = () => {
+    if (!activeCourse) return;
+    void downloadAssessmentMatrixPdf(assessmentMatrixRef.current, activeCourse.code).then((ok) => {
+      if (ok) toast('Downloaded Assessment Blueprint & Matrix PDF.', 'success');
+    });
+  };
+
+  const handleExportAssessmentMatrixWord = () => {
+    if (!activeCourse) return;
+    void downloadAssessmentMatrixWord(assessmentMatrixRef.current, activeCourse.code).then((ok) => {
+      if (ok) toast('Downloaded Assessment Blueprint & Matrix (.docx).', 'success');
+    });
+  };
+
   const handleSaveCurrentDoc = async () => {
     if (!activeCourse) return;
     if (activeSection === 'toc') {
@@ -1776,11 +2043,13 @@ function CourseFileApp() {
     }
   };
 
-  const handlePrintBatch = (ids: BinderSectionId[]) => {
-    if (!activeCourse || ids.length === 0) return;
+  const handlePrintBatch = (ids: BinderSectionId[], extraReports: ExtraExportReportId[] = []) => {
+    if (!activeCourse || (ids.length === 0 && extraReports.length === 0)) return;
     setExportingPdf(true);
     setBatchWordIds(ids);
-    toast(`Generating PDF for ${ids.length} section(s)…`, 'info');
+    setBatchExtraReports(extraReports);
+    const total = ids.length + extraReports.length;
+    toast(`Generating PDF for ${total} sheet(s)…`, 'info');
     setTimeout(() => {
       void (async () => {
         try {
@@ -1789,7 +2058,7 @@ function CourseFileApp() {
             `${activeCourse.code}_Course_File_Binder_TOC_1-18`,
             'portrait',
           );
-          if (ok) toast(`Downloaded ${ids.length} section(s) as PDF in TOC order.`, 'success');
+          if (ok) toast(`Downloaded ${total} sheet(s) as PDF in TOC order.`, 'success');
         } catch (err) {
           toast(err instanceof Error ? err.message : 'Could not generate binder PDF — opening print dialog.', 'error');
           setBatchPrintIds(ids);
@@ -1799,6 +2068,7 @@ function CourseFileApp() {
           }, 60);
         } finally {
           setBatchWordIds(null);
+          setBatchExtraReports([]);
           setExportingPdf(false);
         }
       })();
@@ -1822,10 +2092,12 @@ function CourseFileApp() {
     }
   };
 
-  const handleExportBatchWord = (ids: BinderSectionId[]) => {
-    if (!activeCourse || ids.length === 0) return;
+  const handleExportBatchWord = (ids: BinderSectionId[], extraReports: ExtraExportReportId[] = []) => {
+    if (!activeCourse || (ids.length === 0 && extraReports.length === 0)) return;
     setExportingWord(true);
     setBatchWordIds(ids);
+    setBatchExtraReports(extraReports);
+    const total = ids.length + extraReports.length;
     setTimeout(() => {
       void (async () => {
         try {
@@ -1834,11 +2106,12 @@ function CourseFileApp() {
             `${activeCourse.code}_Course_File_Binder_TOC_1-18`,
             'portrait',
           );
-          if (ok) toast(`Downloaded ${ids.length} section(s) as Word (.docx) in TOC order.`, 'success');
+          if (ok) toast(`Downloaded ${total} sheet(s) as Word (.docx) in TOC order.`, 'success');
         } catch (err) {
           toast(err instanceof Error ? `Word binder export failed: ${err.message}` : 'Could not generate Word binder.', 'error');
         } finally {
           setBatchWordIds(null);
+          setBatchExtraReports([]);
           setExportingWord(false);
         }
       })();
@@ -2332,6 +2605,22 @@ function CourseFileApp() {
               <CalendarDays className="w-4 h-4 shrink-0" />
               <span className="truncate">Academic Calendar</span>
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveView('monitor');
+                setPreviewMode(false);
+                setSidebarOpen(false);
+              }}
+              className={`w-full flex items-center gap-2.5 px-2.5 py-2 text-xs font-medium rounded-md transition-colors ${
+                activeView === 'monitor'
+                  ? 'bg-teal-500 text-white shadow-xs'
+                  : 'text-teal-100 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              <Activity className="w-4 h-4 shrink-0" />
+              <span className="truncate">Student Monitor</span>
+            </button>
           </div>
 
           {/* Courses List */}
@@ -2543,6 +2832,10 @@ function CourseFileApp() {
               <span className="truncate font-medium text-slate-700">Individual Faculty Timetable</span>
             ) : activeView === 'calendar' ? (
               <span className="truncate font-medium text-slate-700">Academic Calendar (Years I–IV)</span>
+            ) : activeView === 'monitor' ? (
+              <span className="truncate font-medium text-slate-700">
+                Student Understanding Monitor{activeCourse ? ` · ${activeCourse.code}` : ''}
+              </span>
             ) : activeCourse ? (
               <>
                 <span className="font-mono font-medium text-slate-700 whitespace-nowrap shrink-0">
@@ -2785,6 +3078,25 @@ function CourseFileApp() {
                 </button>
               </div>
             </div>
+          ) : activeView === 'monitor' ? (
+            <StudentMonitorView
+              course={activeCourse}
+              students={students}
+              lessonPlan={getDocPayload<LessonPlanPayload>('lesson_plan')}
+              monitorData={activeMonitorData}
+              plannerData={activePlannerData}
+              saving={savingMonitor}
+              onChange={handleMonitorChange}
+              onSave={handleSaveMonitor}
+              onSyncAtRiskToRetest={handleSyncAtRiskToRetest}
+              onJumpToSection={(section) => {
+                setActiveSection(section);
+                setActiveView('binder');
+                setPreviewMode(false);
+              }}
+              onExportSummaryPdf={handleExportMonitorSummaryPdf}
+              onExportSummaryWord={handleExportMonitorSummaryWord}
+            />
           ) : loadingCourseData ? (
             <div className="flex-1 flex items-center justify-center p-10">
               <Loader2 className="w-5 h-5 animate-spin text-[#1B365D]" />
@@ -2985,6 +3297,70 @@ function CourseFileApp() {
                 />
               )}
 
+              {(activeSection === 'ciat_qp_1' ||
+                activeSection === 'ciat_qp_2' ||
+                activeSection === 'ciat_answer_key_1' ||
+                activeSection === 'ciat_answer_key_2' ||
+                activeSection === 'assignment_qp' ||
+                activeSection === 'assignment_eval' ||
+                activeSection === 'assignment_answer_key' ||
+                activeSection === 'retest_slow_learners' ||
+                activeSection === 'remedial_measures') && (
+                <div className="space-y-3">
+                  <button
+                    type="button"
+                    onClick={() => setPlannerExpanded((v) => !v)}
+                    className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-lg border border-teal-200 bg-gradient-to-r from-sky-50 to-teal-50 hover:from-sky-100 hover:to-teal-100 transition-colors text-left"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <ClipboardList className="w-4 h-4 text-teal-700 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-[#1B365D]">
+                          CIAT &amp; Assignment Planner (Auto-Build from Syllabus, Lecture Plan &amp; Weak Topics)
+                        </div>
+                        <div className="text-[11px] text-slate-600 truncate">
+                          Generate CIAT 1/2 Question Papers + Answer Keys, Assignments 1/2, and Retest/Remedial plans in one click
+                        </div>
+                      </div>
+                    </div>
+                    {plannerExpanded ? (
+                      <ChevronUp className="w-4 h-4 text-teal-800 shrink-0" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-teal-800 shrink-0" />
+                    )}
+                  </button>
+                  {plannerExpanded && (
+                    <AssessmentPlannerPanel
+                      course={activeCourse}
+                      syllabus={getDocPayload<SyllabusPayload>('syllabus')}
+                      lessonPlan={getDocPayload<LessonPlanPayload>('lesson_plan')}
+                      students={students}
+                      monitorData={activeMonitorData}
+                      plannerData={activePlannerData}
+                      initialTab={
+                        activeSection === 'ciat_qp_2' || activeSection === 'ciat_answer_key_2'
+                          ? 'ciat2'
+                          : activeSection === 'assignment_qp' ||
+                              activeSection === 'assignment_eval' ||
+                              activeSection === 'assignment_answer_key'
+                            ? 'assignment1'
+                            : activeSection === 'retest_slow_learners' || activeSection === 'remedial_measures'
+                              ? 'retest'
+                              : 'ciat1'
+                      }
+                      saving={savingPlanner}
+                      onChange={handlePlannerChange}
+                      onSave={handleSavePlanner}
+                      onPushCiatToBinder={handlePushCiatToBinder}
+                      onPushAssignmentToBinder={handlePushAssignmentToBinder}
+                      onGenerateRetestAndRemedial={handleGenerateRetestAndRemedial}
+                      onExportMatrixPdf={handleExportAssessmentMatrixPdf}
+                      onExportMatrixWord={handleExportAssessmentMatrixWord}
+                    />
+                  )}
+                </div>
+              )}
+
               {activeSection === 'retest_slow_learners' && (
                 <RetestSlowLearnersEditor
                   data={getDocPayload<RetestSlowLearnersPayload>('retest_slow_learners')}
@@ -3130,17 +3506,76 @@ function CourseFileApp() {
         </div>
       )}
 
+      {/* Hidden Dedicated Monitor & Assessment Matrix Export Containers */}
+      {activeCourse && (
+        <div className="fixed -left-[9999px] top-0 pointer-events-none" aria-hidden="true">
+          <div ref={monitorSummaryRef} className={linesClass}>
+            <StudentUnderstandingSummaryPrintSheet
+              course={activeCourse}
+              students={students}
+              lessonPlan={getDocPayload<LessonPlanPayload>('lesson_plan')}
+              monitorData={activeMonitorData}
+            />
+          </div>
+          <div ref={assessmentMatrixRef} className={linesClass}>
+            <AssessmentMatrixPrintSheet
+              course={activeCourse}
+              students={students}
+              lessonPlan={getDocPayload<LessonPlanPayload>('lesson_plan')}
+              monitorData={activeMonitorData}
+              plannerData={activePlannerData}
+            />
+          </div>
+        </div>
+      )}
+
       {/* Hidden Batch Print Container */}
       {batchPrintIds && activeCourse && (
         <div className={`print-only ${linesClass}`}>
           {batchPrintIds.map((id) => renderPrintSheet(id))}
+          {batchExtraReports.includes('student_understanding_summary') && (
+            <StudentUnderstandingSummaryPrintSheet
+              course={activeCourse}
+              students={students}
+              lessonPlan={getDocPayload<LessonPlanPayload>('lesson_plan')}
+              monitorData={activeMonitorData}
+            />
+          )}
+          {batchExtraReports.includes('assessment_matrix') && (
+            <AssessmentMatrixPrintSheet
+              course={activeCourse}
+              students={students}
+              lessonPlan={getDocPayload<LessonPlanPayload>('lesson_plan')}
+              monitorData={activeMonitorData}
+              plannerData={activePlannerData}
+            />
+          )}
         </div>
       )}
 
       {/* Hidden Batch Word (.docx) Export Container */}
       {batchWordIds && activeCourse && (
         <div className="fixed -left-[9999px] top-0 pointer-events-none" aria-hidden="true">
-          <div ref={batchWordRef} className={linesClass}>{batchWordIds.map((id) => renderPrintSheet(id))}</div>
+          <div ref={batchWordRef} className={linesClass}>
+            {batchWordIds.map((id) => renderPrintSheet(id))}
+            {batchExtraReports.includes('student_understanding_summary') && (
+              <StudentUnderstandingSummaryPrintSheet
+                course={activeCourse}
+                students={students}
+                lessonPlan={getDocPayload<LessonPlanPayload>('lesson_plan')}
+                monitorData={activeMonitorData}
+              />
+            )}
+            {batchExtraReports.includes('assessment_matrix') && (
+              <AssessmentMatrixPrintSheet
+                course={activeCourse}
+                students={students}
+                lessonPlan={getDocPayload<LessonPlanPayload>('lesson_plan')}
+                monitorData={activeMonitorData}
+                plannerData={activePlannerData}
+              />
+            )}
+          </div>
         </div>
       )}
 

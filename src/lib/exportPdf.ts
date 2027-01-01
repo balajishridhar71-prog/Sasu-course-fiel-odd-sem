@@ -154,3 +154,12 @@ export async function downloadContainerAsPdf(
     host.remove();
   }
 }
+
+export function downloadMonitorSummaryPdf(container: HTMLElement | null, courseCode: string): Promise<boolean> {
+  return downloadContainerAsPdf(container, `${courseCode}_Student_Understanding_Summary`, 'landscape');
+}
+
+export function downloadAssessmentMatrixPdf(container: HTMLElement | null, courseCode: string): Promise<boolean> {
+  return downloadContainerAsPdf(container, `${courseCode}_Assessment_Blueprint_Matrix`, 'portrait');
+}
+
