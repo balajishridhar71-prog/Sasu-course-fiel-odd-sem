@@ -22,6 +22,7 @@ interface UnitDraft {
   mode: 'append' | 'replace';
   stripSerialCol: 'auto' | 'yes' | 'no';
   skipHeaderRows: boolean;
+  stripBullets: boolean;
 }
 
 const DEFAULT_BT_BY_UNIT: Record<LessonUnit, string> = {
@@ -43,6 +44,7 @@ function createEmptyDraft(tab: ModalTab): UnitDraft {
     mode: 'replace',
     stripSerialCol: 'auto',
     skipHeaderRows: true,
+    stripBullets: true,
   };
 }
 
@@ -110,6 +112,7 @@ export const LessonPlanBulkPasteModal: React.FC<LessonPlanBulkPasteModalProps> =
         targetUnit: tab,
         stripSerialCol: d.stripSerialCol,
         skipHeaderRows: d.skipHeaderRows,
+        stripBullets: d.stripBullets,
         defaultCo: tab === 'auto' ? undefined : d.defaultCo,
         defaultBtLevel: d.defaultBtLevel,
       });
@@ -130,6 +133,7 @@ export const LessonPlanBulkPasteModal: React.FC<LessonPlanBulkPasteModalProps> =
       targetUnit: activeTab,
       stripSerialCol: currentDraft.stripSerialCol,
       skipHeaderRows: currentDraft.skipHeaderRows,
+      stripBullets: currentDraft.stripBullets,
       defaultCo: activeTab === 'auto' ? undefined : currentDraft.defaultCo,
       defaultBtLevel: currentDraft.defaultBtLevel,
     });
@@ -278,16 +282,19 @@ export const LessonPlanBulkPasteModal: React.FC<LessonPlanBulkPasteModalProps> =
       aria-modal="true"
       aria-labelledby="bulk-paste-title"
     >
-      <div className="bg-white rounded-lg shadow-xl border border-slate-200 w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden">
+      <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+        <div className="h-[3px] sasurie-accent-bar shrink-0" />
+        <div className="px-5 py-3.5 bg-gradient-to-r from-[#102542] via-[#1B365D] to-[#0284C7] flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <ClipboardPaste className="w-4 h-4 text-[#1B365D] shrink-0" />
+            <div className="w-8 h-8 rounded-md bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+              <ClipboardPaste className="w-4 h-4 text-white" />
+            </div>
             <div>
-              <h2 id="bulk-paste-title" className="text-sm font-semibold text-slate-900">
+              <h2 id="bulk-paste-title" className="text-sm font-semibold text-white">
                 Unit-Wise Bulk Entry — Lecture Plan
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-sky-100">
                 Paste rows from Word/Excel or upload a .docx per unit (UNIT-I to UNIT-V), then apply once.
               </p>
             </div>
@@ -295,7 +302,7 @@ export const LessonPlanBulkPasteModal: React.FC<LessonPlanBulkPasteModalProps> =
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 text-slate-500 hover:text-slate-800 rounded-md hover:bg-slate-100"
+            className="p-1.5 text-sky-100 hover:text-white rounded-md hover:bg-white/15"
             aria-label="Close unit-wise bulk entry dialog"
           >
             <X className="w-4 h-4" />
@@ -304,10 +311,18 @@ export const LessonPlanBulkPasteModal: React.FC<LessonPlanBulkPasteModalProps> =
 
         {/* Unit Tabs */}
         <div className="px-5 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center gap-1.5 overflow-x-auto shrink-0">
-          {TAB_ORDER.map((tab) => {
+          {TAB_ORDER.map((tab, tIdx) => {
             const isActive = activeTab === tab;
             const stagedCount = parsedByTab[tab].rows.length;
             const savedCount = tab === 'auto' ? existingRows.length : existingCountByUnit[tab] || 0;
+            const activeColors = [
+              'bg-[#0284C7] text-white border-[#0284C7]',
+              'bg-[#0D9488] text-white border-[#0D9488]',
+              'bg-[#4F46E5] text-white border-[#4F46E5]',
+              'bg-[#D97706] text-white border-[#D97706]',
+              'bg-[#BE123C] text-white border-[#BE123C]',
+              'bg-[#1B365D] text-white border-[#1B365D]',
+            ];
             return (
               <button
                 key={tab}
@@ -318,21 +333,21 @@ export const LessonPlanBulkPasteModal: React.FC<LessonPlanBulkPasteModalProps> =
                 }}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 ${
                   isActive
-                    ? 'bg-[#1B365D] text-white border-[#1B365D]'
-                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                    ? `${activeColors[tIdx % activeColors.length]} shadow-xs`
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-sky-50'
                 }`}
               >
                 <span>{tabLabel(tab)}</span>
                 {stagedCount > 0 ? (
                   <span
                     className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-semibold ${
-                      isActive ? 'bg-emerald-400 text-slate-900' : 'bg-emerald-100 text-emerald-800'
+                      isActive ? 'bg-white text-slate-900' : 'bg-emerald-100 text-emerald-800'
                     }`}
                   >
                     +{stagedCount}
                   </span>
                 ) : (
-                  <span className={`text-[10px] font-mono ${isActive ? 'text-slate-300' : 'text-slate-400'}`}>
+                  <span className={`text-[10px] font-mono ${isActive ? 'text-white/80' : 'text-slate-400'}`}>
                     {savedCount}
                   </span>
                 )}
@@ -343,7 +358,7 @@ export const LessonPlanBulkPasteModal: React.FC<LessonPlanBulkPasteModalProps> =
 
         {/* Body */}
         <div className="p-5 overflow-y-auto space-y-4 flex-1">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 bg-slate-50/80 border border-slate-200 rounded-lg p-3">
             <label className="block">
               <span className="block text-[11px] font-medium text-slate-600 mb-1">Apply Mode ({tabLabel(activeTab)})</span>
               <select
@@ -407,9 +422,19 @@ export const LessonPlanBulkPasteModal: React.FC<LessonPlanBulkPasteModalProps> =
                 type="checkbox"
                 checked={currentDraft.skipHeaderRows}
                 onChange={(e) => updateDraft(activeTab, { skipHeaderRows: e.target.checked })}
-                className="rounded border-slate-300"
+                className="rounded border-slate-300 text-[#1B365D]"
               />
               Skip header rows
+            </label>
+
+            <label className="flex items-end pb-1.5 gap-2 text-xs text-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={currentDraft.stripBullets}
+                onChange={(e) => updateDraft(activeTab, { stripBullets: e.target.checked })}
+                className="rounded border-slate-300 text-[#1B365D]"
+              />
+              Strip bullets
             </label>
           </div>
 
@@ -442,7 +467,7 @@ export const LessonPlanBulkPasteModal: React.FC<LessonPlanBulkPasteModalProps> =
                   type="button"
                   disabled={importingDocx}
                   onClick={() => docxInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium text-[#1B365D] bg-white border border-slate-300 rounded hover:bg-slate-50 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium text-indigo-800 bg-indigo-50 border border-indigo-200 rounded hover:bg-indigo-100 disabled:opacity-50"
                 >
                   {importingDocx ? <Loader2 className="w-3 h-3 animate-spin" /> : <FileUp className="w-3 h-3" />}
                   Upload .docx for {activeTab === 'auto' ? 'All Units' : activeTab}
@@ -588,7 +613,7 @@ export const LessonPlanBulkPasteModal: React.FC<LessonPlanBulkPasteModalProps> =
               type="button"
               disabled={totalStagedRows === 0}
               onClick={handleConfirm}
-              className="px-4 py-1.5 text-xs font-medium text-white bg-[#1B365D] rounded-md hover:bg-[#122542] disabled:opacity-40"
+              className="px-4 py-1.5 text-xs font-medium text-white bg-gradient-to-r from-[#059669] to-[#0D9488] rounded-md hover:from-[#047857] hover:to-[#0F766E] disabled:opacity-40 shadow-xs transition-all"
             >
               {totalStagedRows > 0
                 ? stagedBatches.length > 1

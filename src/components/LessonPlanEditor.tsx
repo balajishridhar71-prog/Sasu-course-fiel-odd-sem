@@ -913,12 +913,12 @@ export const LessonPlanEditor: React.FC<LessonPlanEditorProps> = ({
         {/* SUBDIVISION 1: 1. Course Outcomes & CO–PO/PSO Matrix */}
         <div ref={outcomesRef} className="space-y-4 scroll-mt-20">
           <section className="overflow-hidden border-2 border-slate-900 rounded-sm">
-            <div className="px-3.5 py-2 bg-slate-100 border-b-2 border-slate-900 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
+            <div className="px-3.5 py-2 bg-gradient-to-r from-sky-100 to-sky-50 border-b-2 border-sky-700 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-bold text-sky-950 uppercase tracking-wide">
                 1. Course Outcomes (CO1 – CO5)
               </h3>
               <div className="flex items-center gap-2">
-                <span className="hidden sm:inline text-[11px] text-slate-600">Direct Word/Excel paste (Ctrl+V)</span>
+                <span className="hidden sm:inline text-[11px] text-sky-800">Direct Word/Excel paste (Ctrl+V)</span>
                 <BulkEntryButton compact onClick={() => setSectionBulkModal('outcomes')} />
               </div>
             </div>
@@ -970,10 +970,10 @@ export const LessonPlanEditor: React.FC<LessonPlanEditorProps> = ({
           </section>
 
           <section className="overflow-hidden border-2 border-slate-900 rounded-sm">
-            <div className="px-3.5 py-2 bg-slate-100 border-b border-slate-900 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-xs font-bold text-slate-900">Mapping of COs with POs and PSOs</h3>
+            <div className="px-3.5 py-2 bg-gradient-to-r from-indigo-100 to-indigo-50 border-b border-indigo-700 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-bold text-indigo-950">Mapping of COs with POs and PSOs</h3>
               <div className="flex items-center gap-2">
-                <span className="hidden sm:inline text-[11px] text-slate-600">1 – Slight · 2 – Moderate · 3 – Substantial</span>
+                <span className="hidden sm:inline text-[11px] text-indigo-800">1 – Slight · 2 – Moderate · 3 – Substantial</span>
                 <BulkEntryButton compact onClick={() => setSectionBulkModal('po_matrix')} />
               </div>
             </div>
@@ -1059,17 +1059,25 @@ export const LessonPlanEditor: React.FC<LessonPlanEditorProps> = ({
                 <tbody>
                   {(() => {
                     let runningSno = 0;
-                    return UNITS.map((unit) => {
+                    return UNITS.map((unit, uIdx) => {
                       const unitRows = data.rows.filter((r) => r.unit === unit);
+                      const unitThemes = [
+                        { row: 'bg-sky-100/90 border-sky-700', text: 'text-sky-950', count: 'text-sky-800', btn: 'bg-[#0284C7] border-[#0284C7] hover:bg-[#0369A1]' },
+                        { row: 'bg-teal-100/90 border-teal-700', text: 'text-teal-950', count: 'text-teal-800', btn: 'bg-[#0D9488] border-[#0D9488] hover:bg-[#0F766E]' },
+                        { row: 'bg-indigo-100/90 border-indigo-700', text: 'text-indigo-950', count: 'text-indigo-800', btn: 'bg-[#4F46E5] border-[#4F46E5] hover:bg-[#4338CA]' },
+                        { row: 'bg-amber-100/90 border-amber-700', text: 'text-amber-950', count: 'text-amber-800', btn: 'bg-[#D97706] border-[#D97706] hover:bg-[#B45309]' },
+                        { row: 'bg-rose-100/90 border-rose-700', text: 'text-rose-950', count: 'text-rose-800', btn: 'bg-[#BE123C] border-[#BE123C] hover:bg-[#9F1239]' },
+                      ];
+                      const ut = unitThemes[uIdx % unitThemes.length];
                       return (
                         <React.Fragment key={unit}>
-                          {/* Bold Unit Divider Row matching Sasurie PDF #5 */}
-                          <tr className="bg-slate-200/80 border-t-2 border-b border-slate-900">
-                            <td colSpan={10} className="py-1 px-3">
+                          {/* Color-coded Unit Divider Row */}
+                          <tr className={`${ut.row} border-t-2 border-b`}>
+                            <td colSpan={10} className="py-1.5 px-3">
                               <div className="flex items-center justify-between gap-2">
-                                <span className="font-bold text-slate-900 tracking-wide">
+                                <span className={`font-bold ${ut.text} tracking-wide`}>
                                   {unit}
-                                  <span className="font-normal text-slate-600 ml-2 text-[11px]">
+                                  <span className={`font-normal ${ut.count} ml-2 text-[11px]`}>
                                     ({unitRows.length} session{unitRows.length === 1 ? '' : 's'})
                                   </span>
                                 </span>
@@ -1077,7 +1085,7 @@ export const LessonPlanEditor: React.FC<LessonPlanEditorProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => setPasteModalUnit(unit)}
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-white bg-[#1B365D] border border-[#1B365D] rounded hover:bg-[#122542]"
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-white border rounded transition-colors ${ut.btn}`}
                                   >
                                     <ClipboardPaste className="w-3 h-3" />
                                     Bulk Entry
@@ -1240,8 +1248,8 @@ export const LessonPlanEditor: React.FC<LessonPlanEditorProps> = ({
         {/* SUBDIVISION 3: 3. Teaching Learning Methodology & 4. Assessment Items */}
         <div ref={tlRef} className="space-y-6 scroll-mt-20">
           <section className="bg-white border-2 border-slate-900 rounded-sm overflow-hidden">
-            <div className="px-3.5 py-2 bg-slate-100 border-b-2 border-slate-900 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">3. Teaching Learning Methodology</h3>
+            <div className="px-3.5 py-2 bg-gradient-to-r from-teal-100 to-emerald-50 border-b-2 border-teal-700 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-bold text-teal-950 uppercase tracking-wide">3. Teaching Learning Methodology</h3>
               <div className="flex items-center gap-1.5">
                 <BulkEntryButton compact onClick={() => setSectionBulkModal('tl')} />
                 <button
@@ -1409,10 +1417,10 @@ export const LessonPlanEditor: React.FC<LessonPlanEditorProps> = ({
 
           <div ref={assessmentsRef} className="scroll-mt-20">
             <section className="bg-white border-2 border-slate-900 rounded-sm overflow-hidden">
-              <div className="px-3.5 py-2 bg-slate-100 border-b-2 border-slate-900 flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">4. Assessment Items</h3>
+              <div className="px-3.5 py-2 bg-gradient-to-r from-amber-100 to-amber-50 border-b-2 border-amber-700 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-bold text-amber-950 uppercase tracking-wide">4. Assessment Items</h3>
                 <div className="flex items-center gap-2">
-                  <span className="hidden sm:inline text-[11px] text-slate-600">Mark Split up · CO Distribution (%) · K Levels (%)</span>
+                  <span className="hidden sm:inline text-[11px] text-amber-900">Mark Split up · CO Distribution (%) · K Levels (%)</span>
                   <BulkEntryButton compact onClick={() => setSectionBulkModal('assessments')} />
                 </div>
               </div>
@@ -1508,10 +1516,12 @@ export const LessonPlanEditor: React.FC<LessonPlanEditorProps> = ({
         <SectionBulkEntryModal
           title="1. Course Outcomes (CO1 – CO5)"
           columns={['CO', 'Statement', 'BT Level']}
-          hint="Paste CO1–CO5 rows from Word or Excel. Leading CO1..CO5 labels are optional — plain 5-line lists also work."
+          leadingLabelPattern={/^co\s*\d+$/i}
+          leadingLabelName="CO Label"
+          hint="Paste CO1–CO5 rows from Word or Excel. Leading CO1..CO5 labels are automatically skipped if included — plain 5-line lists also work."
           formatPreviewRows={(grid) =>
             grid.map((cols, idx) => {
-              const hasCo = /^co\s*\d+$/i.test((cols[0] || '').trim());
+              const hasCo = /^co\s*\d+$/i.test((cols[0] || '').trim()) && cols.length >= 2;
               const code = hasCo ? cols[0].trim().toUpperCase().replace(/\s+/g, '') : `CO${idx + 1}`;
               const statement = hasCo ? cols[1] || '' : cols[0] || '';
               const bt = hasCo ? cols[2] || '' : cols[1] || '';
@@ -1522,14 +1532,14 @@ export const LessonPlanEditor: React.FC<LessonPlanEditorProps> = ({
           onApply={(grid) => {
             const next = data.outcomes.map((o) => ({ ...o }));
             grid.forEach((cols, idx) => {
-              const hasCo = /^co\s*\d+$/i.test((cols[0] || '').trim());
+              const hasCo = /^co\s*\d+$/i.test((cols[0] || '').trim()) && cols.length >= 2;
               const targetCode = hasCo ? cols[0].trim().toUpperCase().replace(/\s+/g, '') : `CO${idx + 1}`;
               const tIdx = next.findIndex((o) => o.code === targetCode);
               const rowIdx = tIdx >= 0 ? tIdx : idx;
               if (rowIdx >= next.length) return;
               const stmt = hasCo ? cols[1] : cols[0];
               const bt = hasCo ? cols[2] : cols[1];
-              if (stmt !== undefined) next[rowIdx].statement = stripListBullet(stmt);
+              if (stmt !== undefined) next[rowIdx].statement = stmt.trim();
               if (bt !== undefined && bt.trim()) next[rowIdx].btLevel = bt.trim();
             });
             onChange({ ...data, outcomes: next });
@@ -1542,6 +1552,9 @@ export const LessonPlanEditor: React.FC<LessonPlanEditorProps> = ({
         <SectionBulkEntryModal
           title="CO–PO / PSO Mapping Matrix"
           columns={['CO', ...PO_PSO_HEADERS]}
+          leadingLabelPattern={/^co\s*\d+$/i}
+          leadingLabelName="CO Label"
+          defaultStripBullets={false}
           hint="Paste a 5×14 grid (values 1, 2, 3 or blank). Leading CO1–CO5 column is automatically skipped if included."
           formatPreviewRows={(grid) =>
             grid.map((cols, idx) => {
@@ -1572,28 +1585,22 @@ export const LessonPlanEditor: React.FC<LessonPlanEditorProps> = ({
         <SectionBulkEntryModal
           title="3. Teaching Learning Methodology"
           columns={['CO', 'Session Outcome', 'Learning Space', 'TL Methodology', 'Month & Week', 'Act. Date', 'Duration']}
-          hint="Paste rows from Word/Excel. A leading S.No. column is automatically skipped if present."
+          hint="Paste rows from Word/Excel. A leading S.No. column is automatically skipped if present — use First Column above to override."
           allowAppend
-          formatPreviewRows={(grid) =>
-            grid.map((cols) => (/^\d{1,3}\.?$/.test((cols[0] || '').trim()) && cols.length >= 3 ? cols.slice(1) : cols))
-          }
           onClose={() => setSectionBulkModal(null)}
           onApply={(grid, mode) => {
             const stamp = Date.now().toString(36);
             const built = grid
-              .map((raw, idx) => {
-                const cols = /^\d{1,3}\.?$/.test((raw[0] || '').trim()) && raw.length >= 3 ? raw.slice(1) : raw;
-                return {
-                  id: `tl-b-${stamp}-${idx}`,
-                  co: (cols[0] || '').trim() || `CO${(idx % 5) + 1}`,
-                  sessionOutcome: (cols[1] || '').trim(),
-                  learningSpace: (cols[2] || '').trim() || 'Lecture Hall',
-                  methodology: (cols[3] || '').trim(),
-                  plannedMonthWeek: (cols[4] || '').trim(),
-                  actualDate: (cols[5] || '').trim(),
-                  periodDuration: (cols[6] || '').trim(),
-                };
-              })
+              .map((cols, idx) => ({
+                id: `tl-b-${stamp}-${idx}`,
+                co: (cols[0] || '').trim() || `CO${(idx % 5) + 1}`,
+                sessionOutcome: (cols[1] || '').trim(),
+                learningSpace: (cols[2] || '').trim() || 'Lecture Hall',
+                methodology: (cols[3] || '').trim(),
+                plannedMonthWeek: (cols[4] || '').trim(),
+                actualDate: (cols[5] || '').trim(),
+                periodDuration: (cols[6] || '').trim(),
+              }))
               .filter((r) => r.sessionOutcome || r.methodology || r.plannedMonthWeek);
             if (built.length === 0) return;
             onChange({
@@ -1609,7 +1616,9 @@ export const LessonPlanEditor: React.FC<LessonPlanEditorProps> = ({
         <SectionBulkEntryModal
           title="4. Assessment Items"
           columns={['Test', 'Pt A', 'Pt B', 'Pt C', 'Total', 'CO1', 'CO2', 'CO3', 'CO4', 'CO5', 'K1', 'K2', 'K3', 'K4', 'K5', 'K6', 'Proposed Date']}
-          hint="Paste Assessment rows (CIAT-1, CIAT-2, Assignment, ESE) from Word or Excel."
+          defaultStripSerialCol="no"
+          defaultStripBullets={false}
+          hint="Paste Assessment rows (CIAT-1, CIAT-2, Assignment, ESE) from Word or Excel. Switch First Column to Always skip col 1 if your table includes an S.No. column."
           onClose={() => setSectionBulkModal(null)}
           onApply={(grid) => {
             const next = data.assessments.map((a) => ({ ...a }));

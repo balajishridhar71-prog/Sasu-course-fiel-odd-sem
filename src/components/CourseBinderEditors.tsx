@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CalendarCheck, ClipboardPaste, Plus, Trash2 } from 'lucide-react';
+import { CalendarCheck, Plus, Trash2 } from 'lucide-react';
 import {
   COMMITTEE_AGENDA_ITEMS,
   COURSE_FEEDBACK_QUESTIONS,
@@ -341,7 +341,6 @@ export const NominalListEditor: React.FC<{
   const [residence, setResidence] = useState<'Day Scholar' | 'Hosteller' | ''>('');
   const [remarks, setRemarks] = useState('');
   const [pasteOpen, setPasteOpen] = useState(false);
-  const [pasteText, setPasteText] = useState('');
   const [formError, setFormError] = useState('');
 
   const handleAdd = async (e: React.FormEvent) => {
@@ -364,26 +363,30 @@ export const NominalListEditor: React.FC<{
     setRemarks('');
   };
 
-  const handleBulkSubmit = async () => {
+  const handleBulkGridApply = async (grid: string[][], _mode: 'replace' | 'append', rawText: string) => {
     setFormError('');
-    const lines = pasteText
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean);
+    const rowsToParse =
+      grid.length > 0
+        ? grid
+        : rawText
+            .split(/\r?\n/)
+            .map((l) => l.trim())
+            .filter(Boolean)
+            .map((line) => (line.includes('\t') ? line.split('\t') : line.split(',')));
+
     const existingRegs = new Set(students.map((s) => s.regNo.trim().toUpperCase()));
     const seenInBatch = new Set<string>();
     let skippedDup = 0;
     let skippedBad = 0;
 
-    const parsed = lines
-      .map((line) => {
-        const parts = line.includes('\t') ? line.split('\t') : line.split(',');
+    const parsed = rowsToParse
+      .map((parts) => {
         if (parts.length < 2) {
           skippedBad++;
           return null;
         }
-        const reg = parts[0].trim().slice(0, 40);
-        const stuName = parts[1].trim().slice(0, 150);
+        const reg = (parts[0] || '').trim().slice(0, 40);
+        const stuName = (parts[1] || '').trim().slice(0, 150);
         if (!reg || !stuName) {
           skippedBad++;
           return null;
@@ -394,15 +397,16 @@ export const NominalListEditor: React.FC<{
           return null;
         }
         seenInBatch.add(key);
+        const resRaw = (parts[2] || '').trim().toLowerCase();
         return {
           regNo: reg,
           name: stuName,
-          residence: (parts[2]?.trim() === 'Hosteller'
+          residence: (resRaw.includes('hostel')
             ? 'Hosteller'
-            : parts[2]?.trim() === 'Day Scholar'
+            : resRaw.includes('day')
               ? 'Day Scholar'
               : '') as 'Day Scholar' | 'Hosteller' | '',
-          remarks: parts[3]?.trim().slice(0, 200) || '',
+          remarks: (parts[3] || '').trim().slice(0, 200),
         };
       })
       .filter((x): x is NonNullable<typeof x> => Boolean(x));
@@ -417,8 +421,6 @@ export const NominalListEditor: React.FC<{
     if (skippedDup > 0 || skippedBad > 0) {
       setFormError(`Imported ${parsed.length} student(s). Skipped ${skippedDup} duplicate(s) and ${skippedBad} invalid line(s).`);
     }
-    setPasteText('');
-    setPasteOpen(false);
   };
 
   return (
@@ -426,14 +428,7 @@ export const NominalListEditor: React.FC<{
       <section className="bg-white border border-slate-200 rounded-lg p-5">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
           <h2 className="text-sm font-semibold text-slate-900">Add Student</h2>
-          <button
-            type="button"
-            onClick={() => setPasteOpen((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#1B365D] bg-white border border-slate-300 rounded-md hover:bg-slate-50"
-          >
-            <ClipboardPaste className="w-3.5 h-3.5" />
-            Bulk Paste from Excel / CSV
-          </button>
+          <BulkEntryButton compact label="Bulk Entry (Excel / Word / .docx)" onClick={() => setPasteOpen(true)} />
         </div>
 
         <form onSubmit={handleAdd} className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
@@ -504,34 +499,16 @@ export const NominalListEditor: React.FC<{
         )}
 
         {pasteOpen && (
-          <div className="mt-4 pt-4 border-t border-slate-200 space-y-2.5">
-            <p className="text-xs text-slate-600">
-              Paste one student per line formatted as <span className="font-mono">REG.NO, Student Name, Day Scholar/Hosteller, Remarks</span> (comma or tab separated).
-            </p>
-            <textarea
-              rows={5}
-              value={pasteText}
-              onChange={(e) => setPasteText(e.target.value)}
-              placeholder={'713322103001,Arun Kumar,Day Scholar,\n713322103002,Divya S,Hosteller,'}
-              className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-md"
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setPasteOpen(false)}
-                className="px-3 py-1.5 text-xs text-slate-600 hover:text-slate-900"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleBulkSubmit()}
-                className="px-3.5 py-1.5 text-xs font-medium text-white bg-[#1B365D] rounded-md hover:bg-[#122542]"
-              >
-                Import Students
-              </button>
-            </div>
-          </div>
+          <SectionBulkEntryModal
+            title="Student Nominal List"
+            columns={['Reg. No.', 'Student Name', 'Residence', 'Remarks']}
+            defaultMode="append"
+            defaultStripBullets={false}
+            leadingLabelName="S.No."
+            hint="Paste students from Excel, Word, or CSV (or upload .docx). Leading S.No. (1, 2, 3…) and header rows are skipped automatically, and duplicate Register Numbers are ignored."
+            onClose={() => setPasteOpen(false)}
+            onApply={(grid, mode, rawText) => void handleBulkGridApply(grid, mode, rawText)}
+          />
         )}
       </section>
 
@@ -1314,12 +1291,11 @@ export const CommitteeMinutesEditor: React.FC<{
         <SectionBulkEntryModal
           title="Agenda & Minutes (Items 1–10)"
           columns={['Minutes / Discussion', 'Target Date']}
-          hint="Paste 10 rows (Minutes | Target Date). Leading S.No. or Agenda heading columns are skipped automatically."
+          leadingLabelPattern={/^\d{1,2}\.?$/}
+          leadingLabelName="S.No."
+          hint="Paste 10 rows (Minutes | Target Date). Leading S.No. or Agenda heading columns are skipped automatically — use First Column above to override."
           formatPreviewRows={(grid) =>
-            grid.map((cols) => {
-              const trimmed = /^\d{1,2}\.?$/.test((cols[0] || '').trim()) ? cols.slice(1) : cols;
-              return trimmed.length >= 3 ? trimmed.slice(1, 3) : trimmed.slice(0, 2);
-            })
+            grid.map((cols) => (cols.length >= 3 ? cols.slice(1, 3) : cols.slice(0, 2)))
           }
           onClose={() => setBulkMode(null)}
           onApply={(grid) => {
@@ -1327,8 +1303,7 @@ export const CommitteeMinutesEditor: React.FC<{
               const existing = data.agenda[idx] || { minutes: '', targetDate: '' };
               const raw = grid[idx];
               if (!raw) return existing;
-              const trimmed = /^\d{1,2}\.?$/.test((raw[0] || '').trim()) ? raw.slice(1) : raw;
-              const cols = trimmed.length >= 3 ? trimmed.slice(1) : trimmed;
+              const cols = raw.length >= 3 ? raw.slice(1) : raw;
               const min = (cols[0] || '').trim();
               const dt = (cols[1] || '').trim();
               return {
@@ -1584,16 +1559,14 @@ export const AssignmentQpEditor: React.FC<{
         <SectionBulkEntryModal
           title="Assignment Questions (Q1 – Q4)"
           columns={['Question', 'CO', 'BL Level']}
-          hint="Paste up to 4 rows (Question | CO | BL Level). Leading Q1/1. labels are skipped automatically."
-          formatPreviewRows={(grid) =>
-            grid.map((cols) => (/^q?\d{1,2}\.?$/i.test((cols[0] || '').trim()) && cols.length >= 2 ? cols.slice(1) : cols))
-          }
+          leadingLabelPattern={/^q?\d{1,2}\.?$/i}
+          leadingLabelName="Q.No."
+          hint="Paste up to 4 rows (Question | CO | BL Level). Leading Q1/1. labels are skipped automatically — use First Column above to override."
           onClose={() => setBulkOpen(false)}
           onApply={(grid) => {
             const questions = data.questions.map((q, idx) => {
-              const raw = grid[idx];
-              if (!raw) return q;
-              const cols = /^q?\d{1,2}\.?$/i.test((raw[0] || '').trim()) && raw.length >= 2 ? raw.slice(1) : raw;
+              const cols = grid[idx];
+              if (!cols) return q;
               return {
                 ...q,
                 question: (cols[0] || q.question).trim(),
@@ -2057,16 +2030,14 @@ export const CiatQpEditor: React.FC<{
         <SectionBulkEntryModal
           title={`CIAT-${data.ciatNumber} Section A (Q1–Q10)`}
           columns={['Question', 'Marks', 'BT', 'CO']}
-          hint="Paste up to 10 two-mark questions from Word or Excel. Leading question numbers (1.–10.) are skipped automatically."
-          formatPreviewRows={(grid) =>
-            grid.map((cols) => (/^\d{1,2}\.?$/.test((cols[0] || '').trim()) && cols.length >= 2 ? cols.slice(1) : cols))
-          }
+          leadingLabelPattern={/^\d{1,2}\.?$/}
+          leadingLabelName="Q.No."
+          hint="Paste up to 10 two-mark questions from Word or Excel. Leading question numbers (1.–10.) are skipped automatically — use First Column above to override."
           onClose={() => setBulkSec(null)}
           onApply={(grid) => {
             const sectionA = data.sectionA.map((q, idx) => {
-              const raw = grid[idx];
-              if (!raw) return q;
-              const cols = /^\d{1,2}\.?$/.test((raw[0] || '').trim()) && raw.length >= 2 ? raw.slice(1) : raw;
+              const cols = grid[idx];
+              if (!cols) return q;
               return {
                 ...q,
                 question: (cols[0] || q.question).trim(),
@@ -2084,19 +2055,14 @@ export const CiatQpEditor: React.FC<{
         <SectionBulkEntryModal
           title={`CIAT-${data.ciatNumber} Section B (Q11a/b – Q13a/b)`}
           columns={['Question', 'Marks', 'BT', 'CO']}
-          hint="Paste 6 rows in order: 11(a), 11(b), 12(a), 12(b), 13(a), 13(b). Leading labels like 11(a)/(a) are skipped automatically."
-          formatPreviewRows={(grid) =>
-            grid.map((cols) => (/^(1[1-3]\s*\(?[ab]\)?|\(?[ab]\)?)$/i.test((cols[0] || '').trim()) && cols.length >= 2 ? cols.slice(1) : cols))
-          }
+          leadingLabelPattern={/^(1[1-3]\s*\(?[ab]\)?|\(?[ab]\)?)$/i}
+          leadingLabelName="Q.No."
+          hint="Paste 6 rows in order: 11(a), 11(b), 12(a), 12(b), 13(a), 13(b). Leading labels like 11(a)/(a) are skipped automatically — use First Column above to override."
           onClose={() => setBulkSec(null)}
           onApply={(grid) => {
             const sectionB = data.sectionB.map((item, idx) => {
-              const rawA = grid[idx * 2];
-              const rawB = grid[idx * 2 + 1];
-              const strip = (r?: string[]) =>
-                r && /^(1[1-3]\s*\(?[ab]\)?|\(?[ab]\)?)$/i.test((r[0] || '').trim()) && r.length >= 2 ? r.slice(1) : r;
-              const colsA = strip(rawA);
-              const colsB = strip(rawB);
+              const colsA = grid[idx * 2];
+              const colsB = grid[idx * 2 + 1];
               return {
                 ...item,
                 ...(colsA
@@ -2189,7 +2155,9 @@ export const RemedialEditor: React.FC<{
         <SectionBulkEntryModal
           title="Remedial Measures"
           columns={['Test Name', '% of Failure', 'Remedial Measures', 'HoD Remarks']}
-          hint="Paste 4 rows (CIAT-I, CIAT-II, Retest, End Semester) from Word or Excel."
+          defaultStripSerialCol="no"
+          defaultStripBullets={false}
+          hint="Paste 4 rows (CIAT-I, CIAT-II, Retest, End Semester) from Word or Excel. Switch First Column to Always skip col 1 if your table includes an S.No. column."
           onClose={() => setBulkOpen(false)}
           onApply={(grid) => {
             const rows = data.rows.map((r, idx) => {

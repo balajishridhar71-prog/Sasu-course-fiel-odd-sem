@@ -309,42 +309,42 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
             <button
               type="button"
               onClick={onOpenManualCourse}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#1B365D] bg-slate-50 border border-[#1B365D]/30 rounded-md hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-900 bg-emerald-50 border border-emerald-300 rounded-md hover:bg-emerald-100 transition-colors whitespace-nowrap shrink-0"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-3.5 h-3.5 text-emerald-700" />
               Add Course (No Timetable)
             </button>
           )}
           <button
             type="button"
             onClick={() => setPreviewMode(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-teal-900 bg-teal-50 border border-teal-300 rounded-md hover:bg-teal-100 transition-colors whitespace-nowrap shrink-0"
           >
-            <Eye className="w-3.5 h-3.5" />
+            <Eye className="w-3.5 h-3.5 text-teal-700" />
             Preview
           </button>
           <button
             type="button"
             disabled={exportingWord}
             onClick={() => void handleDownloadWord()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#1B365D] bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-blue-900 bg-blue-50 border border-blue-300 rounded-md hover:bg-blue-100 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
           >
-            {exportingWord ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileDown className="w-3.5 h-3.5" />}
+            {exportingWord ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileDown className="w-3.5 h-3.5 text-blue-700" />}
             Word (.doc)
           </button>
           <button
             type="button"
             onClick={() => triggerPrintWithOrientation('portrait')}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-rose-900 bg-rose-50 border border-rose-300 rounded-md hover:bg-rose-100 transition-colors whitespace-nowrap shrink-0"
           >
-            <Printer className="w-3.5 h-3.5" />
+            <Printer className="w-3.5 h-3.5 text-rose-700" />
             PDF
           </button>
           <button
             type="button"
             onClick={() => void onSave(timetable)}
             disabled={saving}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-gradient-to-r from-[#059669] to-[#0D9488] rounded-md hover:from-[#047857] hover:to-[#0F766E] disabled:opacity-50 transition-all shadow-xs whitespace-nowrap shrink-0"
           >
             {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
             Save
@@ -353,7 +353,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
             type="button"
             onClick={() => void onSyncCourses(timetable)}
             disabled={syncing || timetable.courses.length === 0}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#1B365D] rounded-md hover:bg-[#122542] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-gradient-to-r from-[#1B365D] via-[#1D4ED8] to-[#0284C7] rounded-md hover:from-[#102542] hover:via-[#1E40AF] hover:to-[#0369A1] disabled:opacity-50 transition-all shadow-xs whitespace-nowrap shrink-0"
           >
             {syncing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
             Sync Courses
@@ -374,12 +374,14 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
           const f = e.dataTransfer.files?.[0];
           if (f) void handleFile(f);
         }}
-        className={`rounded-lg border border-dashed p-5 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
-          dragActive ? 'border-[#1B365D] bg-slate-100' : 'border-slate-300 bg-white'
+        className={`rounded-xl border-2 border-dashed p-5 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs ${
+          dragActive
+            ? 'border-sky-500 bg-sky-100/80'
+            : 'border-sky-300 bg-gradient-to-r from-sky-50/90 via-white to-emerald-50/70'
         }`}
       >
         <div className="flex items-start gap-3.5">
-          <div className="w-10 h-10 rounded-md bg-slate-100 flex items-center justify-center shrink-0 text-[#1B365D]">
+          <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-[#0284C7] to-[#0D9488] flex items-center justify-center shrink-0 text-white shadow-xs">
             {extracting ? <Loader2 className="w-5 h-5 animate-spin" /> : <FileUp className="w-5 h-5" />}
           </div>
           <div>
@@ -413,7 +415,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
             type="button"
             disabled={extracting}
             onClick={() => fileInputRef.current?.click()}
-            className="px-4 py-2 text-xs font-medium text-white bg-[#1B365D] rounded-md hover:bg-[#122542] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+            className="px-4 py-2 text-xs font-medium text-white bg-gradient-to-r from-[#0284C7] to-[#1D4ED8] rounded-md hover:from-[#0369A1] hover:to-[#1E40AF] disabled:opacity-60 transition-all shadow-xs whitespace-nowrap shrink-0"
           >
             {extracting ? 'Extracting...' : 'Choose PDF or Image'}
           </button>
@@ -421,9 +423,11 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       </div>
 
       {/* Header Metadata */}
-      <section className="bg-white border border-slate-200 rounded-lg p-5">
-        <h2 className="text-sm font-semibold text-slate-900 mb-4">Faculty &amp; Term Header</h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4">
+      <section className="bg-white border border-sky-200 rounded-xl overflow-hidden shadow-xs">
+        <div className="px-5 py-3 bg-gradient-to-r from-sky-50 to-indigo-50/60 border-b border-sky-200">
+          <h2 className="text-sm font-semibold text-[#1B365D]">Faculty &amp; Term Header</h2>
+        </div>
+        <div className="p-5 grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4">
           {[
             { label: 'Department', key: 'department', placeholder: 'Civil Engineering' },
             { label: 'Academic Year', key: 'academicYear', placeholder: '2026-2027 (ODD)' },
@@ -448,13 +452,13 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       </section>
 
       {/* Interactive Weekly Period Grid */}
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-4">
+      <section className="bg-white border border-indigo-200 rounded-xl overflow-hidden shadow-xs">
+        <div className="px-5 py-3.5 bg-gradient-to-r from-indigo-50 via-sky-50/70 to-teal-50/60 border-b border-indigo-200 flex items-center justify-between gap-4">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">Weekly Period Grid</h2>
-            <p className="text-xs text-slate-500">Click any cell to assign or modify a course period.</p>
+            <h2 className="text-sm font-semibold text-indigo-950">Weekly Period Grid</h2>
+            <p className="text-xs text-slate-600">Click any cell to assign or modify a course period. Colors match course type.</p>
           </div>
-          <span className="text-xs text-slate-500 tabular-nums">
+          <span className="text-xs font-medium text-indigo-800 bg-white/80 border border-indigo-200 px-2.5 py-0.5 rounded-md tabular-nums">
             {timetable.slots.length} occupied slot{timetable.slots.length === 1 ? '' : 's'}
           </span>
         </div>
@@ -497,14 +501,35 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                   <td className="py-3 px-3 font-medium text-slate-800 bg-slate-50/40">{day}</td>
                   {PERIOD_TIMINGS.map((p, i) => {
                     const slot = timetable.slots.find((s) => s.day === day && s.period === p.period);
+                    const courseType = slot
+                      ? (
+                          timetable.courses.find(
+                            (c) =>
+                              (c.code && slot.code && c.code.toUpperCase() === slot.code.toUpperCase()) ||
+                              (c.abbrev && slot.abbrev && c.abbrev.toUpperCase() === slot.abbrev.toUpperCase()),
+                          )?.type || 'T'
+                        ).toUpperCase()
+                      : '';
+                    const slotStyle =
+                      courseType === 'L'
+                        ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-950 border border-emerald-300'
+                        : courseType === 'TWL'
+                          ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-950 border border-indigo-300'
+                          : courseType === 'TWP' || courseType === 'LWP'
+                            ? 'bg-teal-50 hover:bg-teal-100 text-teal-950 border border-teal-300'
+                            : courseType === 'PW'
+                              ? 'bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300'
+                              : courseType === 'HM' || courseType === 'PT'
+                                ? 'bg-violet-50 hover:bg-violet-100 text-violet-950 border border-violet-300'
+                                : 'bg-sky-50 hover:bg-sky-100 text-sky-950 border border-sky-300';
                     return (
                       <React.Fragment key={p.period}>
                         {i === 2 && dIdx === 0 && (
                           <td
                             rowSpan={6}
-                            className="bg-[#DCE6F1]/55 border-x border-slate-200 text-center align-middle p-0"
+                            className="bg-amber-50/90 border-x border-amber-200 text-center align-middle p-0"
                           >
-                            <span className="iqac-vertical-text text-[10px] text-slate-600 font-medium">
+                            <span className="iqac-vertical-text text-[10px] text-amber-800 font-semibold">
                               Morning Break
                             </span>
                           </td>
@@ -512,9 +537,9 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                         {i === 4 && dIdx === 0 && (
                           <td
                             rowSpan={6}
-                            className="bg-[#DCE6F1]/55 border-x border-slate-200 text-center align-middle p-0"
+                            className="bg-emerald-50/90 border-x border-emerald-200 text-center align-middle p-0"
                           >
-                            <span className="iqac-vertical-text text-[10px] text-slate-600 font-medium">
+                            <span className="iqac-vertical-text text-[10px] text-emerald-800 font-semibold">
                               Lunch Break
                             </span>
                           </td>
@@ -522,9 +547,9 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                         {i === 5 && dIdx === 0 && (
                           <td
                             rowSpan={6}
-                            className="bg-[#DCE6F1]/55 border-x border-slate-200 text-center align-middle p-0"
+                            className="bg-sky-50/90 border-x border-sky-200 text-center align-middle p-0"
                           >
-                            <span className="iqac-vertical-text text-[10px] text-slate-600 font-medium">
+                            <span className="iqac-vertical-text text-[10px] text-sky-800 font-semibold">
                               Power Nap
                             </span>
                           </td>
@@ -533,16 +558,16 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
                           <button
                             type="button"
                             onClick={() => openCellEditor(day, p.period)}
-                            className={`w-full min-h-[52px] rounded px-1.5 py-1 text-center transition-colors ${
+                            className={`w-full min-h-[52px] rounded-md px-1.5 py-1 text-center transition-colors ${
                               slot
-                                ? 'bg-[#1B365D]/6 hover:bg-[#1B365D]/12 text-slate-900 border border-[#1B365D]/20'
-                                : 'hover:bg-slate-50 text-slate-400'
+                                ? slotStyle
+                                : 'hover:bg-sky-50/60 text-slate-400'
                             }`}
                           >
                             {slot ? (
                               <div className="leading-tight">
                                 <div className="font-semibold text-[11px] truncate">{slot.abbrev || slot.code}</div>
-                                <div className="text-[10px] text-slate-600 truncate">
+                                <div className="text-[10px] opacity-80 truncate">
                                   {[slot.classLabel, slot.room].filter(Boolean).join(' · ') || slot.code}
                                 </div>
                               </div>
@@ -566,20 +591,20 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       </section>
 
       {/* Course Summary Table */}
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-4">
+      <section className="bg-white border border-teal-200 rounded-xl overflow-hidden shadow-xs">
+        <div className="px-5 py-3.5 bg-gradient-to-r from-teal-50 to-emerald-50/70 border-b border-teal-200 flex items-center justify-between gap-4">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">Course Summary Table</h2>
-            <p className="text-xs text-slate-500">
+            <h2 className="text-sm font-semibold text-teal-950">Course Summary Table</h2>
+            <p className="text-xs text-slate-600">
               Each academic course row syncs directly into its own Course File Binder.
             </p>
           </div>
           <button
             type="button"
             onClick={addCourseRow}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#1B365D] bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-teal-900 bg-white border border-teal-300 rounded-md hover:bg-teal-50 transition-colors whitespace-nowrap shrink-0"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-3.5 h-3.5 text-teal-700" />
             Add Course Row
           </button>
         </div>

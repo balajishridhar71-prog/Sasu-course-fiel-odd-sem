@@ -18,11 +18,13 @@ import {
   PenTool,
   Plus,
   Printer,
+  Redo2,
   Save,
   Settings,
   ShieldCheck,
   SlidersHorizontal,
   Trash2,
+  Undo2,
   X,
 } from 'lucide-react';
 import {
@@ -294,6 +296,10 @@ function CourseFileApp() {
   const [syncingCourses, setSyncingCourses] = useState(false);
   const [savingDoc, setSavingDoc] = useState(false);
   const [dirtyDocs, setDirtyDocs] = useState<Set<string>>(new Set());
+
+  // Undo / Redo history per active document/view (tracks manual edits + bulk pastes)
+  const historyRef = useRef<Map<string, { past: unknown[]; future: unknown[]; lastPushAt: number }>>(new Map());
+  const [historyTick, setHistoryTick] = useState(0);
 
   const [academicCalendar, setAcademicCalendar] = useState<AllYearAcademicCalendar>(() =>
     createDefaultAllYearCalendar(),
@@ -604,14 +610,187 @@ function CourseFileApp() {
     [docsMap, activeCourse],
   );
 
-  const setDocPayload = useCallback((docType: DocType, payload: Record<string, unknown>) => {
-    setDocsMap((prev) => ({ ...prev, [docType]: payload }));
-    setDirtyDocs((prev) => {
-      const next = new Set(prev);
-      next.add(docType);
-      return next;
+  const cloneSnapshot = <T,>(value: T): T => {
+    try {
+      return JSON.parse(JSON.stringify(value)) as T;
+    } catch {
+      return value;
+    }
+  };
+
+  const pushHistory = useCallback((key: string, prevValue: unknown, forceImmediate = false) => {
+    if (!key || prevValue === undefined || prevValue === null) return;
+    const now = Date.now();
+    const existing = historyRef.current.get(key) || { past: [], future: [], lastPushAt: 0 };
+    if (!forceImmediate && now - existing.lastPushAt < 550 && existing.past.length > 0) {
+      // Collapse rapid keystrokes into one clean undo step
+      existing.lastPushAt = now;
+      existing.future = [];
+      historyRef.current.set(key, existing);
+      return;
+    }
+    const nextPast = [...existing.past, cloneSnapshot(prevValue)];
+    if (nextPast.length > 50) nextPast.shift();
+    historyRef.current.set(key, {
+      past: nextPast,
+      future: [],
+      lastPushAt: now,
     });
+    setHistoryTick((t) => t + 1);
   }, []);
+
+  const setDocPayload = useCallback(
+    (docType: DocType, payload: Record<string, unknown>) => {
+      if (activeCourse) {
+        const key = `doc:${activeCourse.id}:${docType}`;
+        const prev = docsMap[docType] || (getDefaultDocPayload(docType, activeCourse) as unknown as Record<string, unknown>);
+        const prevLen = JSON.stringify(prev).length;
+        const nextLen = JSON.stringify(payload).length;
+        // Always capture a separate undo step for bulk entries or large changes
+        const isLargeChange = Math.abs(nextLen - prevLen) > 25;
+        pushHistory(key, prev, isLargeChange);
+      }
+      setDocsMap((prev) => ({ ...prev, [docType]: payload }));
+      setDirtyDocs((prev) => {
+        const next = new Set(prev);
+        next.add(docType);
+        return next;
+      });
+    },
+    [activeCourse, docsMap, pushHistory],
+  );
+
+  const handleTimetableChange = useCallback(
+    (next: FacultyTimetable) => {
+      if (timetable) {
+        const isLargeChange =
+          timetable.courses.length !== next.courses.length || timetable.slots.length !== next.slots.length;
+        pushHistory('timetable', timetable, isLargeChange);
+      }
+      setTimetable(next);
+    },
+    [timetable, pushHistory],
+  );
+
+  const handleCalendarChange = useCallback(
+    (next: AllYearAcademicCalendar) => {
+      pushHistory('calendar', academicCalendar, false);
+      setAcademicCalendar(next);
+    },
+    [academicCalendar, pushHistory],
+  );
+
+  const currentDocType = sectionToDocType(activeSection);
+  const currentIsDirty = currentDocType ? dirtyDocs.has(currentDocType) : false;
+
+  const activeHistoryKey =
+    activeView === 'timetable'
+      ? 'timetable'
+      : activeView === 'calendar'
+        ? 'calendar'
+        : activeView === 'binder' && activeCourse && currentDocType
+          ? `doc:${activeCourse.id}:${currentDocType}`
+          : '';
+
+  const activeHistory = activeHistoryKey ? historyRef.current.get(activeHistoryKey) : undefined;
+  const undoCount = activeHistory?.past.length || 0;
+  const redoCount = activeHistory?.future.length || 0;
+  const canUndo = Boolean(historyTick >= 0 && activeHistoryKey && undoCount > 0 && !previewMode);
+  const canRedo = Boolean(historyTick >= 0 && activeHistoryKey && redoCount > 0 && !previewMode);
+
+  const handleUndo = useCallback(() => {
+    if (!activeHistoryKey) return;
+    const entry = historyRef.current.get(activeHistoryKey);
+    if (!entry || entry.past.length === 0) return;
+    const prevSnapshot = entry.past[entry.past.length - 1];
+    entry.past = entry.past.slice(0, -1);
+
+    if (activeHistoryKey === 'timetable' && timetable) {
+      entry.future = [cloneSnapshot(timetable), ...entry.future].slice(0, 50);
+      entry.lastPushAt = 0;
+      setTimetable(prevSnapshot as FacultyTimetable);
+      toast('Undid last timetable change.', 'info');
+    } else if (activeHistoryKey === 'calendar') {
+      entry.future = [cloneSnapshot(academicCalendar), ...entry.future].slice(0, 50);
+      entry.lastPushAt = 0;
+      setAcademicCalendar(prevSnapshot as AllYearAcademicCalendar);
+      toast('Undid last academic calendar change.', 'info');
+    } else if (activeCourse && currentDocType) {
+      const currentVal =
+        docsMap[currentDocType] ||
+        (getDefaultDocPayload(currentDocType, activeCourse) as unknown as Record<string, unknown>);
+      entry.future = [cloneSnapshot(currentVal), ...entry.future].slice(0, 50);
+      entry.lastPushAt = 0;
+      setDocsMap((prev) => ({ ...prev, [currentDocType]: prevSnapshot as Record<string, unknown> }));
+      setDirtyDocs((prev) => {
+        const next = new Set(prev);
+        next.add(currentDocType);
+        return next;
+      });
+      toast('Undid last edit.', 'info');
+    }
+    setHistoryTick((t) => t + 1);
+  }, [activeHistoryKey, timetable, academicCalendar, activeCourse, currentDocType, docsMap, toast]);
+
+  const handleRedo = useCallback(() => {
+    if (!activeHistoryKey) return;
+    const entry = historyRef.current.get(activeHistoryKey);
+    if (!entry || entry.future.length === 0) return;
+    const nextSnapshot = entry.future[0];
+    entry.future = entry.future.slice(1);
+
+    if (activeHistoryKey === 'timetable' && timetable) {
+      entry.past = [...entry.past, cloneSnapshot(timetable)].slice(-50);
+      entry.lastPushAt = 0;
+      setTimetable(nextSnapshot as FacultyTimetable);
+      toast('Redid timetable change.', 'info');
+    } else if (activeHistoryKey === 'calendar') {
+      entry.past = [...entry.past, cloneSnapshot(academicCalendar)].slice(-50);
+      entry.lastPushAt = 0;
+      setAcademicCalendar(nextSnapshot as AllYearAcademicCalendar);
+      toast('Redid academic calendar change.', 'info');
+    } else if (activeCourse && currentDocType) {
+      const currentVal =
+        docsMap[currentDocType] ||
+        (getDefaultDocPayload(currentDocType, activeCourse) as unknown as Record<string, unknown>);
+      entry.past = [...entry.past, cloneSnapshot(currentVal)].slice(-50);
+      entry.lastPushAt = 0;
+      setDocsMap((prev) => ({ ...prev, [currentDocType]: nextSnapshot as Record<string, unknown> }));
+      setDirtyDocs((prev) => {
+        const next = new Set(prev);
+        next.add(currentDocType);
+        return next;
+      });
+      toast('Redid edit.', 'info');
+    }
+    setHistoryTick((t) => t + 1);
+  }, [activeHistoryKey, timetable, academicCalendar, activeCourse, currentDocType, docsMap, toast]);
+
+  useEffect(() => {
+    if (!user && !isGuest) return;
+    if (!activeHistoryKey || previewMode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const isMod = e.ctrlKey || e.metaKey;
+      if (!isMod || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || target?.isContentEditable) return;
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        if (canUndo) {
+          e.preventDefault();
+          handleUndo();
+        }
+      } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
+        if (canRedo) {
+          e.preventDefault();
+          handleRedo();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [user, isGuest, activeHistoryKey, previewMode, canUndo, canRedo, handleUndo, handleRedo]);
 
   const autoTocStatus = useMemo<Record<string, 'Y' | 'N'>>(() => {
     const attachments = activeCourse?.tocMeta?.attachments || [];
@@ -1824,8 +2003,10 @@ function CourseFileApp() {
   // Signed-out Sign-In View (Google 1-Click + Direct Entry No Login + Guest Login + Email/Password)
   if (!user && !isGuest) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <div className="w-full max-w-md bg-white border border-slate-200 rounded-lg p-7 shadow-sm">
+      <div className="min-h-screen app-colorful-canvas flex items-center justify-center p-6">
+        <div className="w-full max-w-md bg-white/95 backdrop-blur-sm border border-sky-200/80 rounded-xl shadow-xl overflow-hidden">
+          <div className="h-[4px] sasurie-accent-bar w-full" />
+          <div className="p-7">
           <div className="flex justify-center mb-5">
             <img
               src="/assets/emblems/sasurie_toc_logo.png"
@@ -1834,7 +2015,7 @@ function CourseFileApp() {
               referrerPolicy="no-referrer"
             />
           </div>
-          <h1 className="text-xl font-semibold text-slate-900 text-center tracking-tight">
+          <h1 className="text-xl font-semibold text-[#1B365D] text-center tracking-tight">
             IQAC Course File Manager
           </h1>
           <p className="text-xs text-slate-600 text-center mt-1.5 leading-relaxed">
@@ -1846,7 +2027,7 @@ function CourseFileApp() {
               type="button"
               disabled={signingIn}
               onClick={() => void handleSignIn()}
-              className="w-full inline-flex items-center justify-center gap-2.5 px-4 py-2.5 text-sm font-medium text-white bg-[#1B365D] rounded-md hover:bg-[#122542] disabled:opacity-60 transition-colors"
+              className="w-full inline-flex items-center justify-center gap-2.5 px-4 py-2.5 text-sm font-medium text-white bg-gradient-to-r from-[#1B365D] via-[#1D4ED8] to-[#0284C7] rounded-md hover:from-[#102542] hover:via-[#1E40AF] hover:to-[#0369A1] disabled:opacity-60 transition-all shadow-sm"
             >
               {signingIn && <Loader2 className="w-4 h-4 animate-spin" />}
               Continue with Google
@@ -1861,7 +2042,7 @@ function CourseFileApp() {
                 setAuthNotice('');
                 toast('Entered direct local mode — create a course manually or upload a timetable.', 'info');
               }}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-[#1B365D] bg-white border border-[#1B365D] rounded-md hover:bg-slate-50 transition-colors"
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-teal-900 bg-teal-50 border border-teal-400 rounded-md hover:bg-teal-100 transition-colors"
             >
               Enter Directly (No Credentials)
             </button>
@@ -1906,7 +2087,7 @@ function CourseFileApp() {
                 setAuthError('');
                 setAuthNotice('');
               }}
-              className="w-full inline-flex items-center justify-center px-4 py-2 text-xs font-medium text-[#1B365D] bg-slate-50 border border-slate-300 rounded-md hover:bg-slate-100 transition-colors"
+              className="w-full inline-flex items-center justify-center px-4 py-2 text-xs font-medium text-amber-900 bg-amber-50 border border-amber-300 rounded-md hover:bg-amber-100 transition-colors"
             >
               {showGuestAuth ? 'Hide Guest Login' : 'Guest Login (Username & Password)'}
             </button>
@@ -2069,6 +2250,7 @@ function CourseFileApp() {
           <p className="text-[11px] text-slate-500 text-center mt-4">
             Private multi-faculty cloud workspace · Department of Civil Engineering
           </p>
+          </div>
         </div>
       </div>
     );
@@ -2080,39 +2262,36 @@ function CourseFileApp() {
     '18. Other Assessments',
   ];
 
-  const currentDocType = sectionToDocType(activeSection);
-  const currentIsDirty = currentDocType ? dirtyDocs.has(currentDocType) : false;
-
   return (
     <IqacConfigProvider templateConfig={effectiveTemplateConfig} signatures={effectiveSignatures}>
-    <div className="h-screen flex overflow-hidden bg-slate-50 text-slate-900">
+    <div className="h-screen flex overflow-hidden app-colorful-canvas text-slate-900">
       {/* Mobile Sidebar Backdrop */}
       {sidebarOpen && (
         <div
-          className="fixed inset-0 z-30 bg-slate-900/30 lg:hidden no-print"
+          className="fixed inset-0 z-30 bg-slate-900/40 backdrop-blur-[1px] lg:hidden no-print"
           onClick={() => setSidebarOpen(false)}
         />
       )}
 
-      {/* Left Sidebar (264px) */}
+      {/* Left Sidebar (264px) — Rich Sasurie Royal Navy Gradient */}
       <aside
-        className={`no-print fixed lg:static inset-y-0 left-0 z-40 w-[264px] shrink-0 bg-white border-r border-slate-200 flex flex-col transition-transform duration-150 ${
+        className={`no-print fixed lg:static inset-y-0 left-0 z-40 w-[264px] shrink-0 bg-gradient-to-b from-[#0F2544] via-[#1B365D] to-[#134E6F] text-white border-r border-sky-900/40 shadow-lg flex flex-col transition-transform duration-150 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
       >
-        <div className="h-14 px-4 border-b border-slate-200 flex items-center justify-between">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="h-14 px-3.5 border-b border-white/10 flex items-center justify-between">
+          <div className="flex items-center gap-2 min-w-0 bg-white rounded-md px-2 py-1 shadow-xs">
             <img
               src="/assets/emblems/sasurie_toc_logo.png"
               alt="Sasurie"
-              className="h-7 w-auto object-contain shrink-0"
+              className="h-6 w-auto object-contain shrink-0"
               referrerPolicy="no-referrer"
             />
           </div>
           <button
             type="button"
             onClick={() => setSidebarOpen(false)}
-            className="lg:hidden p-1 text-slate-500 hover:text-slate-900"
+            className="lg:hidden p-1 text-sky-200 hover:text-white"
           >
             <X className="w-4 h-4" />
           </button>
@@ -2130,8 +2309,8 @@ function CourseFileApp() {
               }}
               className={`w-full flex items-center gap-2.5 px-2.5 py-2 text-xs font-medium rounded-md transition-colors ${
                 activeView === 'timetable'
-                  ? 'bg-[#1B365D] text-white'
-                  : 'text-slate-700 hover:bg-slate-100'
+                  ? 'bg-sky-500 text-white shadow-xs'
+                  : 'text-sky-100 hover:bg-white/10 hover:text-white'
               }`}
             >
               <CalendarClock className="w-4 h-4 shrink-0" />
@@ -2146,8 +2325,8 @@ function CourseFileApp() {
               }}
               className={`w-full flex items-center gap-2.5 px-2.5 py-2 text-xs font-medium rounded-md transition-colors ${
                 activeView === 'calendar'
-                  ? 'bg-[#1B365D] text-white'
-                  : 'text-slate-700 hover:bg-slate-100'
+                  ? 'bg-amber-400 text-slate-950 shadow-xs'
+                  : 'text-amber-100 hover:bg-white/10 hover:text-white'
               }`}
             >
               <CalendarDays className="w-4 h-4 shrink-0" />
@@ -2158,11 +2337,11 @@ function CourseFileApp() {
           {/* Courses List */}
           <div>
             <div className="px-2.5 mb-1.5 flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-slate-500 tracking-wide">My Courses ({courses.length})</span>
+              <span className="text-[11px] font-semibold text-sky-200 tracking-wide">My Courses ({courses.length})</span>
               <button
                 type="button"
                 onClick={() => setNewCourseModalOpen(true)}
-                className="text-slate-400 hover:text-[#1B365D] p-0.5 rounded"
+                className="text-emerald-300 hover:text-white hover:bg-white/15 p-0.5 rounded transition-colors"
                 title="Add course manually"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -2171,13 +2350,13 @@ function CourseFileApp() {
             <div className="space-y-0.5">
               {courses.length === 0 ? (
                 <div className="px-2.5 py-2 space-y-2">
-                  <p className="text-[11px] text-slate-400 leading-snug">
+                  <p className="text-[11px] text-sky-200/80 leading-snug">
                     Enter course details manually without a timetable, or sync from your timetable.
                   </p>
                   <button
                     type="button"
                     onClick={() => setNewCourseModalOpen(true)}
-                    className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium text-[#1B365D] bg-slate-50 border border-slate-300 rounded hover:bg-slate-100 transition-colors"
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium text-white bg-emerald-500/90 hover:bg-emerald-500 rounded transition-colors shadow-xs"
                   >
                     <Plus className="w-3 h-3" />
                     Add Course Manually
@@ -2190,7 +2369,7 @@ function CourseFileApp() {
                     <div
                       key={c.id}
                       className={`group flex items-center justify-between rounded-md transition-colors ${
-                        isActive ? 'bg-slate-100 text-slate-900' : 'text-slate-600 hover:bg-slate-50'
+                        isActive ? 'bg-white/18 text-white ring-1 ring-white/25' : 'text-sky-100 hover:bg-white/10'
                       }`}
                     >
                       <button
@@ -2203,17 +2382,17 @@ function CourseFileApp() {
                         }}
                         className="flex-1 min-w-0 flex items-center gap-2 px-2.5 py-1.5 text-left"
                       >
-                        <BookOpen className="w-3.5 h-3.5 shrink-0 text-[#1B365D]" />
+                        <BookOpen className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-emerald-300' : 'text-teal-300'}`} />
                         <div className="min-w-0">
                           <div className="text-xs font-semibold font-mono truncate">{c.code}</div>
-                          <div className="text-[10px] text-slate-500 truncate">{c.title}</div>
+                          <div className="text-[10px] text-sky-200/80 truncate">{c.title}</div>
                         </div>
                       </button>
                       <button
                         type="button"
                         onClick={() => void handleDeleteCourse(c.id)}
                         title="Delete course binder"
-                        className="opacity-0 group-hover:opacity-100 p-1.5 text-slate-400 hover:text-red-600"
+                        className="opacity-0 group-hover:opacity-100 p-1.5 text-sky-200 hover:text-rose-300"
                       >
                         <Trash2 className="w-3 h-3" />
                       </button>
@@ -2226,10 +2405,13 @@ function CourseFileApp() {
 
           {/* Active Course Binder Sections — Strict TOC Index 1–18 */}
           {activeView === 'binder' && activeCourse && (
-            <div className="pt-3 border-t border-slate-200 space-y-4">
-              {sectionGroups.map((group) => (
+            <div className="pt-3 border-t border-white/15 space-y-4">
+              {sectionGroups.map((group, gIdx) => {
+                const groupLabelClass =
+                  gIdx === 0 ? 'text-sky-200' : gIdx === 1 ? 'text-amber-200' : 'text-emerald-200';
+                return (
                 <div key={group}>
-                  <div className="px-2.5 mb-1 text-[10px] font-semibold text-slate-400 tracking-wide">
+                  <div className={`px-2.5 mb-1 text-[10px] font-semibold tracking-wide ${groupLabelClass}`}>
                     {group}
                   </div>
                   <div className="space-y-0.5">
@@ -2259,14 +2441,14 @@ function CourseFileApp() {
                           }}
                           className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 text-[11.5px] rounded-md transition-colors ${
                             isSel
-                              ? 'bg-[#1B365D] text-white font-medium'
-                              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                              ? 'bg-gradient-to-r from-[#0284C7] to-[#0D9488] text-white font-medium shadow-xs'
+                              : 'text-sky-100/90 hover:bg-white/10 hover:text-white'
                           }`}
                         >
                           <span className="flex items-center gap-1.5 min-w-0">
                             <span
                               className={`font-mono text-[10px] shrink-0 ${
-                                isSel ? 'text-slate-200' : 'text-slate-400'
+                                isSel ? 'text-white/90' : 'text-sky-300/75'
                               }`}
                             >
                               {sec.tocCode}
@@ -2277,32 +2459,33 @@ function CourseFileApp() {
                             {uploadCount > 0 && (
                               <span
                                 className={`text-[10px] font-mono tabular-nums ${
-                                  isSel ? 'text-slate-200' : 'text-slate-500'
+                                  isSel ? 'text-white/90' : 'text-amber-200'
                                 }`}
                               >
                                 ({uploadCount})
                               </span>
                             )}
-                            {isSaved && !isSel && <Check className="w-3 h-3 text-emerald-600 shrink-0" />}
+                            {isSaved && !isSel && <Check className="w-3 h-3 text-emerald-300 shrink-0" />}
                           </span>
                         </button>
                       );
                     })}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
 
         {/* Bottom Faculty Account Strip */}
-        <div className="p-3 border-t border-slate-200 bg-slate-50/70">
+        <div className="p-3 border-t border-white/10 bg-black/20">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <div className="text-xs font-semibold text-slate-900 truncate">
+              <div className="text-xs font-semibold text-white truncate">
                 {profile?.displayName || user?.displayName || guestSession?.user.displayName || 'Faculty Member'}
               </div>
-              <div className="text-[10px] text-slate-500 truncate">
+              <div className="text-[10px] text-sky-200/85 truncate">
                 {isGuest
                   ? guestSession
                     ? `Guest (${guestSession.user.username}) · Local`
@@ -2315,7 +2498,7 @@ function CourseFileApp() {
                 type="button"
                 onClick={() => setProfileModalOpen(true)}
                 title="Faculty defaults"
-                className="p-1.5 text-slate-500 hover:text-slate-900 rounded hover:bg-slate-200/70"
+                className="p-1.5 text-sky-200 hover:text-white rounded hover:bg-white/15"
               >
                 <Settings className="w-3.5 h-3.5" />
               </button>
@@ -2332,7 +2515,7 @@ function CourseFileApp() {
                   }
                 }}
                 title="Sign out"
-                className="p-1.5 text-slate-500 hover:text-red-600 rounded hover:bg-slate-200/70"
+                className="p-1.5 text-sky-200 hover:text-rose-300 rounded hover:bg-white/15"
               >
                 <LogOut className="w-3.5 h-3.5" />
               </button>
@@ -2343,8 +2526,9 @@ function CourseFileApp() {
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+        <div className="no-print h-[3px] sasurie-accent-bar shrink-0" />
         {/* Top Header */}
-        <header className="no-print h-14 bg-white border-b border-slate-200 px-4 lg:px-6 flex items-center justify-between gap-4 shrink-0">
+        <header className="no-print h-14 bg-white/95 backdrop-blur-sm border-b border-sky-200/80 px-4 lg:px-6 flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-2 min-w-0 text-xs text-slate-600">
             <button
               type="button"
@@ -2373,6 +2557,33 @@ function CourseFileApp() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {activeHistoryKey && !previewMode && (
+              <div className="inline-flex items-center rounded-md border border-sky-200 bg-sky-50/80 overflow-hidden shrink-0">
+                <button
+                  type="button"
+                  disabled={!canUndo}
+                  onClick={handleUndo}
+                  title={canUndo ? `Undo (Ctrl+Z) · ${undoCount} step${undoCount === 1 ? '' : 's'}` : 'Nothing to undo'}
+                  aria-label="Undo"
+                  className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-sky-900 hover:bg-sky-100 disabled:opacity-35 disabled:hover:bg-transparent transition-colors whitespace-nowrap"
+                >
+                  <Undo2 className="w-3.5 h-3.5" />
+                  <span className="hidden xl:inline">Undo</span>
+                </button>
+                <div className="w-px h-4 bg-sky-200" />
+                <button
+                  type="button"
+                  disabled={!canRedo}
+                  onClick={handleRedo}
+                  title={canRedo ? `Redo (Ctrl+Y) · ${redoCount} step${redoCount === 1 ? '' : 's'}` : 'Nothing to redo'}
+                  aria-label="Redo"
+                  className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-sky-900 hover:bg-sky-100 disabled:opacity-35 disabled:hover:bg-transparent transition-colors whitespace-nowrap"
+                >
+                  <Redo2 className="w-3.5 h-3.5" />
+                  <span className="hidden xl:inline">Redo</span>
+                </button>
+              </div>
+            )}
             <button
               type="button"
               onClick={() => setCheckModalOpen(true)}
@@ -2400,9 +2611,9 @@ function CourseFileApp() {
                 setTemplateModalOpen(true);
               }}
               title="Edit original template & bold lines"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-md hover:bg-indigo-100 transition-colors whitespace-nowrap shrink-0"
             >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-700" />
               <span className="hidden sm:inline">Template</span>
             </button>
             <button
@@ -2412,9 +2623,9 @@ function CourseFileApp() {
                 setTemplateModalOpen(true);
               }}
               title="Manage digital signatures"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-amber-900 bg-amber-50 border border-amber-200 rounded-md hover:bg-amber-100 transition-colors whitespace-nowrap shrink-0"
             >
-              <PenTool className="w-3.5 h-3.5" />
+              <PenTool className="w-3.5 h-3.5 text-amber-700" />
               <span className="hidden sm:inline">Sign</span>
             </button>
 
@@ -2423,9 +2634,9 @@ function CourseFileApp() {
                 <button
                   type="button"
                   onClick={() => setBatchPrintOpen(true)}
-                  className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+                  className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-violet-900 bg-violet-50 border border-violet-200 rounded-md hover:bg-violet-100 transition-colors whitespace-nowrap shrink-0"
                 >
-                  <FileStack className="w-3.5 h-3.5" />
+                  <FileStack className="w-3.5 h-3.5 text-violet-700" />
                   Export Binder
                 </button>
                 <button
@@ -2433,9 +2644,9 @@ function CourseFileApp() {
                   disabled={exportingWord}
                   onClick={() => void handleExportActiveWord()}
                   title="Download current section as Word (.docx)"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#1B365D] bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-blue-900 bg-blue-50 border border-blue-300 rounded-md hover:bg-blue-100 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
                 >
-                  {exportingWord ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileDown className="w-3.5 h-3.5" />}
+                  {exportingWord ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileDown className="w-3.5 h-3.5 text-blue-700" />}
                   <span className="hidden sm:inline">Word</span>
                 </button>
                 <button
@@ -2443,17 +2654,17 @@ function CourseFileApp() {
                   disabled={exportingPdf}
                   onClick={() => void handleExportActivePdf()}
                   title="Download current section as PDF"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-rose-900 bg-rose-50 border border-rose-300 rounded-md hover:bg-rose-100 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
                 >
-                  {exportingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Printer className="w-3.5 h-3.5" />}
+                  {exportingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Printer className="w-3.5 h-3.5 text-rose-700" />}
                   <span className="hidden sm:inline">PDF</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setPreviewMode((v) => !v)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-teal-900 bg-teal-50 border border-teal-300 rounded-md hover:bg-teal-100 transition-colors whitespace-nowrap shrink-0"
                 >
-                  {previewMode ? <Pencil className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  {previewMode ? <Pencil className="w-3.5 h-3.5 text-teal-700" /> : <Eye className="w-3.5 h-3.5 text-teal-700" />}
                   {previewMode ? 'Edit' : 'Preview'}
                 </button>
                 {!previewMode &&
@@ -2465,7 +2676,7 @@ function CourseFileApp() {
                       type="button"
                       disabled={savingDoc}
                       onClick={() => void handleSaveCurrentDoc()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[#1B365D] rounded-md hover:bg-[#122542] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-gradient-to-r from-[#059669] to-[#0D9488] rounded-md hover:from-[#047857] hover:to-[#0F766E] disabled:opacity-50 transition-all shadow-xs whitespace-nowrap shrink-0"
                     >
                       {savingDoc ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
                       {currentIsDirty ? 'Save*' : 'Save'}
@@ -2479,15 +2690,15 @@ function CourseFileApp() {
         {/* Scrollable Workspace Viewport */}
         <main className="flex-1 overflow-y-auto flex flex-col">
           {isGuest && (
-            <div className="bg-slate-100 border-b border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700 no-print">
+            <div className="bg-gradient-to-r from-sky-50 via-teal-50 to-amber-50 border-b border-sky-200 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-800 no-print">
               <span>
-                <strong>{guestSession ? 'Guest Workspace' : 'Direct Local Entry Mode'}</strong> — Saved in this browser with no Google login required.
+                <strong className="text-[#1B365D]">{guestSession ? 'Guest Workspace' : 'Direct Local Entry Mode'}</strong> — Saved in this browser with no Google login required.
               </span>
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => setNewCourseModalOpen(true)}
-                  className="px-2.5 py-1 text-[11px] font-medium text-white bg-[#1B365D] rounded hover:bg-[#122542]"
+                  className="px-2.5 py-1 text-[11px] font-medium text-white bg-gradient-to-r from-[#0284C7] to-[#0D9488] rounded hover:from-[#0369A1] hover:to-[#0F766E] transition-all shadow-xs"
                 >
                   + New Course (No Timetable)
                 </button>
@@ -2499,7 +2710,7 @@ function CourseFileApp() {
                     setQuickEntryMode(false);
                     setSelectedCourseId('');
                   }}
-                  className="px-2.5 py-1 text-[11px] font-medium text-[#1B365D] bg-white border border-slate-300 rounded hover:bg-slate-50"
+                  className="px-2.5 py-1 text-[11px] font-medium text-rose-800 bg-white border border-rose-200 rounded hover:bg-rose-50 transition-colors"
                 >
                   Exit Local Mode
                 </button>
@@ -2541,7 +2752,7 @@ function CourseFileApp() {
           ) : activeView === 'timetable' ? (
             <TimetableView
               timetable={timetable}
-              onChange={setTimetable}
+              onChange={handleTimetableChange}
               onSave={handleSaveTimetable}
               onSyncCourses={handleSyncCourses}
               onOpenCourseByCode={handleOpenCourseByCode}
@@ -2554,7 +2765,7 @@ function CourseFileApp() {
             <AcademicCalendarView
               ownerId={activeUid}
               calendar={academicCalendar}
-              onChange={setAcademicCalendar}
+              onChange={handleCalendarChange}
               onSave={handleSaveCalendar}
               onToast={toast}
             />
@@ -2981,12 +3192,12 @@ function CourseFileApp() {
         {toasts.map((t) => (
           <div
             key={t.id}
-            className={`px-4 py-2.5 rounded-md border text-xs font-medium shadow-md ${
+            className={`px-4 py-2.5 rounded-lg border text-xs font-medium shadow-lg ${
               t.tone === 'success'
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                ? 'bg-emerald-600 border-emerald-500 text-white'
                 : t.tone === 'error'
-                  ? 'bg-red-50 border-red-200 text-red-900'
-                  : 'bg-slate-900 border-slate-800 text-white'
+                  ? 'bg-rose-600 border-rose-500 text-white'
+                  : 'bg-[#1B365D] border-sky-500/60 text-white'
             }`}
           >
             {t.message}

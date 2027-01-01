@@ -270,8 +270,144 @@ export interface LessonPlanParseOptions {
   targetUnit: LessonUnit | 'auto';
   stripSerialCol: 'auto' | 'yes' | 'no';
   skipHeaderRows: boolean;
+  stripBullets?: boolean;
   defaultCo?: string;
   defaultBtLevel?: string;
+}
+
+export interface SectionGridParseOptions {
+  columns: string[];
+  stripSerialCol: 'auto' | 'yes' | 'no';
+  skipHeaderRows: boolean;
+  stripBullets: boolean;
+  /** Optional custom regex for leading label/index columns (e.g. CO1..CO5, Q1..Q10, 11(a)) */
+  leadingLabelPattern?: RegExp;
+}
+
+export interface ParsedSectionGrid {
+  rows: string[][];
+  hasSerialColumn: boolean;
+  skippedHeaders: number;
+}
+
+/**
+ * Detects whether a row pasted from Word/Excel/Docs looks like a table header
+ * matching generic IQAC column keywords or the active section's column labels.
+ */
+export function detectHeaderRowForColumns(row: string[], columns: string[]): boolean {
+  const nonEmpty = row.map((c) => c.trim()).filter(Boolean);
+  if (nonEmpty.length === 0) return false;
+  if (nonEmpty.length === 1 && nonEmpty[0].length > 50) return false;
+
+  const joined = nonEmpty.join(' ').toLowerCase();
+  const normalizedCols = columns
+    .map((c) =>
+      c
+        .toLowerCase()
+        .replace(/\(.*?\)/g, '')
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim(),
+    )
+    .filter((c) => c.length >= 2);
+
+  let matchCount = 0;
+  for (const cell of nonEmpty) {
+    const clean = cell
+      .toLowerCase()
+      .replace(/\(.*?\)/g, '')
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!clean) continue;
+    const isExactGeneric = /^(s\.?\s*no\.?|sl\.?\s*no\.?|sr\.?\s*no\.?|no|#|reg\.?\s*no\.?|register\s*no\.?|student\s*name|name|particulars?|field|value|link|url|remarks?|notes?|co|co\s*s|bt|bt\s*level|bl\s*level|marks?|total|pt\s*[abc]|part\s*[abc]|question|questions|unit|title|hours?|content|topic|ilo|planned|actual|date|period|duration|target\s*date|proposed\s*date|minutes|agenda|class|faculty|designation|test\s*name|sections?\/?\s*tests?|exc|excellent|v\.?\s*good|very\s*good|good|fair|poor|residence|day\s*scholar|po\d+|pso\d+|k[1-6]|co[1-6])$/.test(
+      clean,
+    );
+    const matchesSectionCol = normalizedCols.some(
+      (col) => clean === col || (clean.length >= 3 && col.includes(clean)) || (col.length >= 4 && clean.includes(col)),
+    );
+    if (isExactGeneric || matchesSectionCol) {
+      matchCount++;
+    }
+  }
+
+  if (nonEmpty.length === 1) {
+    return /^(s\.?\s*no\.?|sl\.?\s*no\.?|unit|title|question|topic|answer\s*key|course\s*outcomes?|text\s*books?|references?|syllabus\s*content|particulars?)$/i.test(
+      nonEmpty[0],
+    );
+  }
+  if (matchCount >= 2 && matchCount / nonEmpty.length >= 0.55) {
+    return true;
+  }
+  if (isLessonPlanHeaderRow(nonEmpty)) {
+    return true;
+  }
+  if (
+    /on\s+completion\s+of\s+the\s+course/.test(joined) ||
+    /mapping\s+of\s+cos?\s+with\s+pos?/.test(joined) ||
+    /mark\s+split\s*up|cognitive\s+process/.test(joined)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Normalizes a pasted 2D grid for ANY Course Binder section using the exact same
+ * smart parameters available in the Lecture Plan bulk entry dialog.
+ */
+export function normalizeSectionGrid(
+  rawGrid: string[][],
+  options: SectionGridParseOptions,
+): ParsedSectionGrid {
+  let skippedHeaders = 0;
+  const cleanedRows: string[][] = [];
+
+  for (const rawRow of rawGrid) {
+    const cells = rawRow.map((c) => (c || '').trim());
+    while (cells.length > 0 && !cells[cells.length - 1]) cells.pop();
+    if (cells.length === 0) continue;
+
+    if (options.skipHeaderRows && detectHeaderRowForColumns(cells, options.columns)) {
+      skippedHeaders++;
+      continue;
+    }
+
+    cleanedRows.push(cells);
+  }
+
+  const labelRegex = options.leadingLabelPattern || /^\d{1,3}\.?$/;
+  let hasSerialColumn = false;
+
+  if (options.stripSerialCol === 'yes') {
+    hasSerialColumn = true;
+  } else if (options.stripSerialCol === 'auto' && cleanedRows.length > 0) {
+    const multiColRows = cleanedRows.filter((r) => r.length >= 2);
+    if (multiColRows.length > 0) {
+      const serialLike = multiColRows.filter((r) => {
+        const first = r[0].trim();
+        return !first || labelRegex.test(first) || /^(s\.?\s*no\.?|sl\.?\s*no\.?)$/i.test(first);
+      }).length;
+      const nonEmptyFirst = multiColRows.filter((r) => r[0].trim().length > 0).length;
+      if (nonEmptyFirst > 0 && serialLike / multiColRows.length >= 0.7) {
+        hasSerialColumn = true;
+      }
+    }
+  }
+
+  const rows = cleanedRows.map((cells) => {
+    const sliced = hasSerialColumn && cells.length >= 2 ? cells.slice(1) : [...cells];
+    if (options.stripBullets && sliced.length > 0) {
+      sliced[0] = stripListBullet(sliced[0]);
+    }
+    return sliced;
+  });
+
+  return {
+    rows: rows.filter((r) => r.some((c) => c.length > 0)),
+    hasSerialColumn,
+    skippedHeaders,
+  };
 }
 
 /**
@@ -340,7 +476,8 @@ export function buildLessonRowsFromGrid(
     const isSingleCol = cols.length === 1;
     const unitNum = LESSON_UNITS.indexOf(rowUnit) + 1;
 
-    const topic = isSingleCol ? stripListBullet(cols[0] || '') : (cols[0] || '').trim();
+    const topic =
+      isSingleCol && options.stripBullets !== false ? stripListBullet(cols[0] || '') : (cols[0] || '').trim();
     const ilo = (cols[1] || '').trim();
     const coMapped = (cols[2] || '').trim() || options.defaultCo?.trim() || `CO${unitNum}`;
     const btLevel = (cols[3] || '').trim() || options.defaultBtLevel?.trim() || 'K2';

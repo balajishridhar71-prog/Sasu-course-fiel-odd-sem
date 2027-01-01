@@ -136,21 +136,22 @@ export const ManualCourseModal: React.FC<ManualCourseModalProps> = ({
     <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4 no-print overflow-y-auto">
       <form
         onSubmit={handleSubmit}
-        className="bg-white border border-slate-200 rounded-lg w-full max-w-2xl shadow-xl my-auto flex flex-col max-h-[92vh]"
+        className="bg-white border border-slate-200 rounded-xl w-full max-w-2xl shadow-2xl my-auto flex flex-col max-h-[92vh] overflow-hidden"
       >
-        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between shrink-0">
+        <div className="h-[3px] sasurie-accent-bar shrink-0" />
+        <div className="px-5 py-3.5 bg-gradient-to-r from-[#102542] via-[#1B365D] to-[#0284C7] flex items-center justify-between shrink-0">
           <div>
-            <h3 className="text-sm font-semibold text-slate-900">
+            <h3 className="text-sm font-semibold text-white">
               Manual Course Entry (No Timetable Required)
             </h3>
-            <p className="text-[11px] text-slate-500 mt-0.5">
+            <p className="text-[11px] text-sky-100 mt-0.5">
               Enter the required IQAC course parameters below to open all 18 Course File sections directly.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 text-slate-400 hover:text-slate-700"
+            className="p-1.5 text-sky-100 hover:text-white hover:bg-white/15 rounded-md"
             aria-label="Close manual course entry"
           >
             <X className="w-4 h-4" />
@@ -160,7 +161,7 @@ export const ManualCourseModal: React.FC<ManualCourseModalProps> = ({
         <div className="p-5 space-y-5 overflow-y-auto">
           {/* 1. Course Identity */}
           <div className="space-y-3">
-            <h4 className="text-xs font-semibold text-[#1B365D] uppercase tracking-wide border-b border-slate-100 pb-1">
+            <h4 className="text-xs font-semibold text-sky-900 bg-sky-50 border border-sky-200 rounded-md px-3 py-1.5 uppercase tracking-wide">
               1. Course Identity
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -260,7 +261,7 @@ export const ManualCourseModal: React.FC<ManualCourseModalProps> = ({
 
           {/* 2. Faculty & Class Details */}
           <div className="space-y-3">
-            <h4 className="text-xs font-semibold text-[#1B365D] uppercase tracking-wide border-b border-slate-100 pb-1">
+            <h4 className="text-xs font-semibold text-teal-900 bg-teal-50 border border-teal-200 rounded-md px-3 py-1.5 uppercase tracking-wide">
               2. Faculty &amp; Class Details
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -341,7 +342,7 @@ export const ManualCourseModal: React.FC<ManualCourseModalProps> = ({
 
           {/* 3. Credits & Schedule (without Timetable) */}
           <div className="space-y-3">
-            <h4 className="text-xs font-semibold text-[#1B365D] uppercase tracking-wide border-b border-slate-100 pb-1">
+            <h4 className="text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-md px-3 py-1.5 uppercase tracking-wide">
               3. Credits &amp; Semester Dates (Optional — Replaces Timetable)
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -428,7 +429,7 @@ export const ManualCourseModal: React.FC<ManualCourseModalProps> = ({
             <button
               type="submit"
               disabled={submitting}
-              className="px-4 py-1.5 text-xs font-medium text-white bg-[#1B365D] rounded-md hover:bg-[#122542] disabled:opacity-60"
+              className="px-4 py-1.5 text-xs font-medium text-white bg-gradient-to-r from-[#059669] to-[#0D9488] rounded-md hover:from-[#047857] hover:to-[#0F766E] disabled:opacity-60 shadow-xs transition-all"
             >
               {submitting ? 'Creating...' : 'Create Course & Open Binder'}
             </button>
